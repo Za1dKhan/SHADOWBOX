@@ -255,6 +255,8 @@ export function trialController() {
       gap,
       action: pose?.action,
       strike: pose?.strike,
+      guard: pose?.guardLabel,
+      dodge: pose?.dodge,
       recovered: pose?.recovered,
       p: packet.p,
       w: packet.w,
@@ -291,7 +293,11 @@ export function trialController() {
     );
     ctx.fillStyle = "white";
     ctx.fillText(prompts[stage], 22, 464);
-    ctx.fillText(pose?.action ?? "No pose", 660, 464);
+    const label =
+      pose?.dodge && pose.guardLabel && !pose.strike
+        ? pose.dodge + " + " + pose.guardLabel
+        : pose?.action;
+    ctx.fillText(label ?? "No pose", 660, 464);
   }
   return {
     pair,

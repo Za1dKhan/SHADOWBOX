@@ -20,6 +20,12 @@ An offline, single-person webcam prototype. This milestone ends at retargeting a
 | V | Camera inset. Drag its bottom-right corner to resize. |
 | Camera & motion | Change smoothing time, sensitivity, visibility threshold, legs, hand inference and camera mirroring. |
 
+## Combos and defense
+
+Press **C** once after updating to capture your neutral head position. Older profiles still use shoulder movement for dodges until you recalibrate. Keep your head centered during the first prompt. The tracker combines head and shoulder travel for slips and ducks. Changing avatar gain leaves the camera thresholds unchanged.
+
+Each arm can register a follow-up sooner after a visible return toward guard. Faster head, shoulder and glove motion receives less smoothing at the default setting. A block can survive a brief wrist dropout of up to 90 ms. The trial records guard and dodge separately so you can review both during a guarded slip.
+
 ## Seated tracking update
 
 Start with Seated, Full pose model and Hands checked. The new default smoothing time is 38 ms. Recalibrate in your chair, keeping your shoulders, elbows and wrists in view. Rest your hands above the desk during the first prompt. Complete all nine prompts to fit the reach of each arm. If the CV rate is low, try Lite by unchecking Full pose model. This restarts capture and uses a separate calibration profile. Hands can also be switched off to reduce CPU load.

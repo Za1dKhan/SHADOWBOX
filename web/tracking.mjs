@@ -14,11 +14,12 @@ export function depthFit(guard, reach, length) {
 export function response(dt, ms, delta) {
   // Leave small jitter filtered. During deliberate travel reduce the time constant.
   const speed = delta / Math.max(0.016, dt / 1000);
+  const fast = limit((55 - ms) / 17, 0, 1);
   const boost =
     1 +
-    3.8 *
-      limit((speed - 0.35) / 2, 0, 1) *
-      limit((delta - 0.025) / 0.17, 0, 1) ** 2;
+    (3.8 + 0.7 * fast) *
+      limit((speed - 0.35) / 1.7, 0, 1) *
+      limit((delta - 0.025) / (0.17 - 0.045 * fast), 0, 1) ** 2;
   return 1 - Math.exp(-dt / Math.max(1, ms / boost));
 }
 

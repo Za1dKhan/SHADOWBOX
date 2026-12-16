@@ -62,6 +62,8 @@ export function features(p, w, aspect) {
     x: (p[11].x + p[12].x) / 2,
     y: (p[11].y + p[12].y) / 2,
     head: p[0].y,
+    faceX: (p[7].x + p[8].x) / 2,
+    faceY: (p[7].y + p[8].y) / 2,
     span,
     width: dist(a[11], a[12]),
     arms: [11, 12].map((i) => dist(a[i], a[i + 2]) + dist(a[i + 2], a[i + 4])),
@@ -117,7 +119,7 @@ export class Motion {
     this.wristSeen = [-Infinity, -Infinity];
     this.history = new WristHistory();
     this.reaches = [new SeatedReach(), new SeatedReach()];
-    this.cool = [0, 0];
+
     this.traces = [[], []];
     this.until = 0;
   }
@@ -127,7 +129,7 @@ export class Motion {
     const reset = t - this.last > 300,
       dt = reset ? 33 : Math.max(1, t - this.last);
     this.last = t;
-    const mix = smooth(dt, opt.ms);
+
     const raw = w.map((v) => new V(v.x, -v.y, -v.z));
     const center = mid(raw[11], raw[12]);
     const scale = 0.42 / clamp(b.width, 0.28, 0.52);
@@ -136,6 +138,11 @@ export class Motion {
       (j) => valid(p, 13 + j, c) && valid(p, 15 + j, c),
     );
     if (reset) {
+      this.cool = [-Infinity, -Infinity];
+      this.punches = [null, null];
+      this.dodge = "";
+      this.guard = "";
+      this.guardTime = -Infinity;
       this.history = new WristHistory();
       this.reaches = [new SeatedReach(), new SeatedReach()];
       this.seen = [-Infinity, -Infinity];
@@ -184,6 +191,20 @@ export class Motion {
         (v) =>
           v.y < (p[11].y + p[12].y) / 2 + 0.08 * unit &&
           v.y > p[0].y - 0.42 * unit,
+      );
+    const compact = wrists.every(
+      (v) => Math.abs(v.x - (p[11].x + p[12].x) / 2) < 0.62 * b.span,
+    );
+    const nearCheeks =
+      opt.upper &&
+      valid(p, 0, c) &&
+      wristOK(0) &&
+      wristOK(1) &&
+      compact &&
+      wrists.every(
+        (v) =>
+          Math.abs(v.x - p[0].x) < 0.5 * b.span &&
+          Math.abs(v.y - p[0].y) < 0.36 * unit,
       );
     const guardingHands =
       opt.upper &&
@@ -242,15 +263,31 @@ export class Motion {
         ),
       0,
     );
+    // Measure head translation independently of shoulder rotation. The ear
+    // midpoint moves less than the nose when the player just turns their head.
+    const faceOK =
+      [0, 7, 8].every((i) => valid(p, i, c)) &&
+      Number.isFinite(b.faceX) &&
+      Number.isFinite(b.faceY);
+    const sx = ((p[11].x + p[12].x) / 2 - b.x) / b.span;
+    const sy = ((p[11].y + p[12].y) / 2 - b.y) / unit;
+    const hx = faceOK ? ((p[7].x + p[8].x) / 2 - b.faceX) / b.span : sx;
+    const hy = faceOK ? ((p[7].y + p[8].y) / 2 - b.faceY) / unit : sy;
+    if (opt.upper && faceOK) {
+      const ears = mid(raw[7], raw[8]).sub(center).multiplyScalar(scale);
+      const correction =
+        (clamp((hx - sx) * 0.42 - ears.x, -0.095, 0.095) * 0.68) / scale;
+      for (let i = 0; i <= 10; i++) raw[i].x += correction;
+    }
     const q = raw.map((v, i) => {
       let point = v.sub(center).multiplyScalar(scale).add(root);
       if (!valid(p, i, c) && !recovered[i - 15] && this.prev[i] && !reset)
         point = this.prev[i].clone();
       if (reset) return point;
       const alpha =
-        i >= 13 && i <= 22
+        i <= 22
           ? response(dt, opt.ms, point.distanceTo(this.prev[i]))
-          : mix;
+          : smooth(dt, opt.ms);
       return this.prev[i].clone().lerp(point, alpha);
     });
     this.prev = q.map((v) => v.clone());
@@ -326,8 +363,31 @@ export class Motion {
       if (reset || merged || swapped || closing) history.length = 0;
       while (history.length && history[0].t < t - 185 && history.length > 1)
         history.shift();
-      const rel = hand.clone().sub(chest),
-        old = history[0] && t - history[0].t <= 245 ? history[0] : { rel, t };
+      const rel = hand.clone().sub(chest);
+      // A measured return re-arms only this hand. Remove the outbound
+      // samples so the next jab starts at the retracted wrist.
+      const last = this.punches[j];
+      if (last && wristOK(j) && !recovered[j] && !merged && !swapped) {
+        const travel = rel.dot(last.axis);
+        last.peak = Math.max(last.peak, travel);
+        const returned = Math.abs(rel.x) < 0.38 && rel.z < 0.42 && rel.y > -0.3;
+        if (last.peak - travel > 0.125 && returned && !reach[j].extended) {
+          this.cool[j] = Math.min(this.cool[j], last.t + 135);
+          this.punches[j] = null;
+          history.length = 0;
+        }
+      }
+      // After a quick return, measure the next burst from the local depth minimum.
+      if (
+        history.length &&
+        t < this.cool[j] + 135 &&
+        rel.z < history[0].rel.z &&
+        Math.abs(rel.x) < 0.38 &&
+        !last
+      )
+        history.length = 0;
+      const old =
+        history[0] && t - history[0].t <= 245 ? history[0] : { rel, t };
       const d = rel.clone().sub(old.rel);
       speed.push((d.length() * 1000) / Math.max(1, t - old.t));
       if (ok && !merged && !swapped && !reach[j].extended)
@@ -344,21 +404,20 @@ export class Motion {
               : ""
           : "",
       );
-      if (reach[j].start && t > this.cool[j]) {
-        hit = (j ? "Right " : "Left ") + "straight";
-        this.cool[j] = t + 285;
-        history.length = 0;
+      let kind = "";
+      if (reach[j].start && t >= this.cool[j]) {
+        kind = "straight";
       } else if (
         ok &&
         !reach[j].extended &&
         !recovered[j] &&
         !reset &&
-        t > this.cool[j] &&
-        t - old.t >= 45 &&
+        t >= this.cool[j] &&
+        t - old.t >= 30 &&
         speed[j] > 0.82 &&
         d.length() > 0.145
       ) {
-        let kind =
+        kind =
           d.z > Math.max(0.12, Math.abs(d.x), d.y) &&
           rel.z > clamp(b.reach[j] * scale * 0.62, 0.19, 0.37)
             ? "straight"
@@ -369,20 +428,29 @@ export class Motion {
                 : "";
         if (
           opt.upper &&
-          (((paired || guardingHands) &&
+          (((paired || guardingHands || (nearCheeks && kind === "uppercut")) &&
             !(kind === "straight" && rel.z > 0.47 && d.z > 0.21)) ||
             (kind === "straight" && drop[1 - j] < drop[j] - 0.12))
         )
           kind = "";
-        if (kind) {
-          hit = (j ? "Right " : "Left ") + kind;
-          this.cool[j] = t + (opt.upper ? 310 : 430);
-          history.length = 0;
-        }
+      }
+      if (kind) {
+        const axis =
+          kind === "straight"
+            ? new V(0, 0, 1)
+            : kind === "hook"
+              ? new V(-s, 0, 0)
+              : new V(0, 1, 0);
+        this.punches[j] = { t, axis, peak: rel.dot(axis) };
+        hit = (j ? "Right " : "Left ") + kind;
+        this.cool[j] = t + (opt.upper ? 310 : 430);
+        history.length = 0;
       }
     }
-    const guardLabel =
-      paired &&
+    const cheekBlock =
+      nearCheeks && [15, 16].every((i) => q[i].y > chest.y - 0.055);
+    const observedGuard =
+      (paired || cheekBlock) &&
       !reach.some((r) => r.extended) &&
       [15, 16].every((i) => q[i].z - chest.z < 0.49) &&
       wrists.every(
@@ -395,19 +463,40 @@ export class Motion {
             q[16].z - chest.z < 0.46
           ? guard[0] + " guard"
           : "";
-    const defense =
-      chest.y < 1.265
-        ? "Duck"
-        : Math.abs(chest.x) > b.lean * 0.115
-          ? chest.x > 0
-            ? "Left dodge"
-            : "Right dodge"
-          : guardLabel || "Neutral";
+    const extended =
+      reach.some((r) => r.extended) ||
+      [15, 16].some((i) => q[i].z - chest.z > 0.49);
+    if (hit || extended) this.guard = "";
+    else if (observedGuard) {
+      this.guard = observedGuard;
+      this.guardTime = t;
+    } else if (
+      t - this.guardTime > 90 ||
+      (wristOK(0) && wristOK(1) && !merged && !swapped)
+    )
+      this.guard = "";
+    const guardLabel = this.guard;
+
+    // Use calibrated camera distances, independent of avatar movement gain.
+    // A smaller release threshold prevents flicker at a dodge boundary.
+    const side = 0.38 * sx + 0.62 * hx;
+    const down = 0.45 * sy + 0.55 * hy;
+    const threshold = clamp(b.lean * 0.23, 0.16, 0.3);
+    const direction = side > 0 ? "Left dodge" : "Right dodge";
+    const duck = down > (this.dodge === "Duck" ? 0.21 : 0.295);
+    const lateral =
+      Math.abs(side) > threshold * (this.dodge === direction ? 0.7 : 1);
+    this.dodge = duck ? "Duck" : lateral ? direction : "";
+    const defense = this.dodge || guardLabel || "Neutral";
     if (reset) this.until = 0;
     if (hit) {
       this.action = hit;
-      this.until = t + 380;
-    }
+      this.until = t + 185;
+    } else if (
+      this.dodge ||
+      (guardLabel && this.punches.every((a) => !a || t - a.t > 185))
+    )
+      this.until = 0;
     return {
       q,
       chest,
@@ -415,6 +504,7 @@ export class Motion {
       angles,
       speed,
       defense,
+      dodge: this.dodge,
       tracking: merged
         ? "Overlap"
         : swapped
