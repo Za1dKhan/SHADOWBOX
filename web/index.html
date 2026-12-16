@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>SHADOWBOX • Motion Lab</title
+  ><link rel="stylesheet" href="style.css" />
+  <header>
+    <b><i>///</i> SHADOW<span>BOX</span></b
+    ><small>MOTION LAB &nbsp; / &nbsp; 01</small
+    ><button id="debug">F1 &nbsp; Pop out</button
+    ><button id="pause">P &nbsp; Pause</button>
+  </header>
+  <main>
+    <section>
+      <canvas id="ring"></canvas>
+      <div id="tag">01 &nbsp; / &nbsp; KAI VOLT</div>
+      <div id="state">PREVIEW</div>
+      <div id="views">
+        <button class="on">1 Mirror</button><button>2 Side</button
+        ><button>3 Rear</button><button>4 Game</button><button>5 Orbit</button
+        ><button id="bones">F2 Rig</button>
+      </div>
+      <div id="overlay"></div>
+    </section>
+    <aside>
+      <div id="monitor">
+        <div class="title">
+          VISION &nbsp; / &nbsp; <span id="status">OFFLINE</span>
+        </div>
+        <canvas id="feed" width="640" height="360"></canvas>
+        <div id="flags"></div>
+        <div id="meters"></div>
+        <div id="data"></div>
+      </div>
+      <div id="guide"></div>
+      <button hidden disabled id="quick">
+        Finish with neutral measurements
+      </button>
+      <progress max="1" value="0"></progress>
+      <div class="row">
+        <button id="live">Start camera</button
+        ><button id="demo">Simulate</button
+        ><button id="cal">C &nbsp; Scan</button>
+      </div>
+      <details open>
+        <summary>Camera &amp; motion</summary>
+        <div class="row">
+          <select id="device">
+            <option value="">Default webcam</option></select
+          ><select id="res">
+            <option>1280×720</option>
+            <option>640×480</option>
+            <option>1920×1080</option>
+          </select>
+        </div>
+        <label
+          >Smoothing
+          <input
+            id="ms"
+            type="range"
+            min="0"
+            max="180"
+            value="52" /><output></output
+        ></label>
+        <label
+          >Sensitivity
+          <input
+            id="gain"
+            type="range"
+            min=".6"
+            max="1.4"
+            step=".05"
+            value="1" /><output></output
+        ></label>
+        <label
+          >Visibility
+          <input
+            id="conf"
+            type="range"
+            min=".25"
+            max=".85"
+            step=".05"
+            value=".5" /><output></output
+        ></label>
+        <div class="row">
+          <label><input type="checkbox" id="upper" />Upper only</label
+          ><label><input type="checkbox" id="fingers" checked />Hands</label
+          ><label
+            ><input type="checkbox" id="mirror" checked />Mirror feed</label
+          >
+        </div>
+      </details>
+      <footer>
+        V &nbsp; Camera inset &nbsp; · &nbsp; Drag to orbit &nbsp; · &nbsp;
+        Scroll to zoom<br />Esc &nbsp; Stop capture &nbsp; · &nbsp; All
+        processing stays local
+      </footer>
+    </aside>
+  </main>
+  <video muted playsinline hidden></video>
+  <script type="module" src="app.mjs"></script>
+</html>

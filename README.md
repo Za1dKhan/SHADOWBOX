@@ -1,0 +1,63 @@
+# SHADOWBOX • Motion Lab 01
+
+An offline, single-person webcam prototype. This milestone ends at retargeting and motion labels. No matches, hitboxes or CPU opponents yet.
+
+## Windows 11 quick start
+
+1. Install 64-bit Python 3.12 with the Windows launcher if needed. Check with `py -3.12 --version`. Use Chrome or Edge with WebGL 2 and hardware acceleration.
+2. Extract **all** files to a writable folder. Open the folder containing Play.cmd. Double-click Play.cmd or run `.\Play.cmd` from PowerShell. It calls Setup.cmd, creates a project-only .venv, checks bundled SHA-256 hashes and runs launch.py. No pip packages, model downloads, accounts or external server required. Debug.cmd starts with the rig overlay.
+3. Keep the console open. If your default browser doesn't open the app, go to http://127.0.0.1:8765/ in Chrome or Edge. Do not double-click index.html. Try Simulate to check rendering without granting webcam permission.
+4. Pick a camera and request a resolution. Press Start camera and allow video. After permission, named devices should be available. The actual frame size appears under the feed. Choosing another device or resolution restarts capture.
+5. Face the camera with your face, shoulders, elbows and wrists visible. Leave space on both sides. Try Upper only if your legs are out of view. Follow the nine prompts. Use your own left and right. Hold each position for about 0.75 seconds and at least three valid samples. Use small, comfortable movements. Avoid contact with nearby objects. The silhouette is a guide. The colored labels measure landmark visibility.
+6. After neutral capture you can finish early with neutral measurements if a pose is hard to detect. This substitutes default reach and lean thresholds. C repeats calibration. Preferences and summaries are saved in browser local storage for this origin. Profiles depend on camera ID, requested size and upper-only mode. Clear site data to erase them. Recalibrate after changing camera placement.
+7. Press F1 or Pop out for the second window and put it beside the main view. Allow local pop-ups if prompted. P freezes the app, leaving the camera open. Escape releases the camera. Close both tabs and press Ctrl+C in the terminal to stop the server.
+
+| Control | Function |
+|---|---|
+| 1 / 2 / 3 / 4 / 5 | Front mirror / side / rear / over shoulder / inspection |
+| Drag and scroll | Orbit and zoom. Press 1 to restore mirrored orientation. |
+| F2 | Virtual joint connections |
+| V | Camera inset. Drag its bottom-right corner to resize. |
+| Camera & motion | Change smoothing time, sensitivity, visibility threshold, legs, hand inference and camera mirroring. |
+
+## First physical test
+
+Start at 720p with default settings. Record the CV fps, draw fps and worker milliseconds after ten seconds. Repeat with Hands disabled. Measure again at 640×480. Worker time runs from starting the frame copy through receiving the pose result. It excludes sensor buffering, optional finger processing and display time. It cannot establish motion-to-screen latency. Use external high-frame-rate footage of your hand and the screen together to measure that.
+
+* Lift only your left hand in mirror view. It should appear on screen left. Check the other hand. Rotate to side view for extension. In an unmirrored frontal inspection view your anatomical left appears on screen right.
+* Draw a slow circle with each wrist. Check elbow stability in F2. Cross wrists, uncross, then cover one elbow. Watch for identity swaps. Move fully out of frame and return. The pose should freeze during loss and resume without a stale action.
+* Test high and low guards, small sideways shifts, ducking, and separate forward, lateral and upward glove movements. Try a slow reach and a quicker one. Labels are game inputs. Strength has no effect.
+* Report the step number if stuck, camera resolution, rates, and the first motion that looks wrong. A V-off screenshot of the rig and the numbers is enough to start debugging.
+
+## Troubleshooting
+
+- Permission denied or black camera feed — close other camera apps, enable Windows camera access for desktop apps, allow the site in the browser and retry. If the device disappeared, reload and select Default webcam.
+- Stutter — switch off Hands first. Lower resolution, close the pop-out, shrink the window and check graphics acceleration. Increasing smoothing reduces jitter and adds delay. Try 25 ms for less lag or 80 ms for more stability.
+- Missing arms — improve front lighting and step back. Lower visibility slightly if needed. A lower threshold can admit bad estimates. If the camera disconnects, reconnect and click Restart camera.
+- Python not found — run `py -0p` to inspect installed interpreters. The fallback uses PATH Python 3.12 or newer. Only Python 3.12 was exercised during development. Re-extract into a fresh folder if the local environment or asset check fails.
+- Port occupied — close a previous launcher before reopening. The server only listens on IPv4 loopback. The camera stays in your browser. No video recording or server-side frame upload is implemented.
+
+## Engineering notes
+
+Python serves static files. Three.js draws an original procedural boxer. Two browser workers run MediaPipe Tasks Vision locally and exchange timestamped ImageBitmaps and landmarks via postMessage. Each model has at most one frame in flight. Body inference uses frames up to 640 pixels wide, preserving aspect ratio. Old hand results expire and poses older than 800 ms are discarded. The rendering loop can redraw the last pose independently.
+
+This architecture keeps capture and rendering in one browser. Godot, Unity and Unreal have strong animation editors but require a separate engine installation and an integration layer for Python tracking. Panda3D keeps the client in Python with additional native packages. Here the Python standard library and bundled JS avoid that installation work. MediaPipe Pose supplies estimated depth and 33 landmarks including eyes and feet. MoveNet and common YOLO pose variants would need additional work for equivalent depth and finger detail. Hand Landmarker independently draws 21 points per detected hand. Gloves use the pose forearm and coarse palm direction. Individual fingers do not articulate inside the gloves.
+
+1. **Coordinates.** If shoulders span 200 pixels, a 50-pixel movement is one quarter shoulder width. With a 0.42-unit shoulder reference, that shifts the chest 0.105 units. Image displacement moves the root because model world points are body-relative. Depth is inferred from one view and can be wrong. Apparent span serves as a distance proxy. Height and torso measurements are estimates, especially when cropped.
+2. **Retargeting.** Subtract the shoulder midpoint, invert image down and depth signs, scale to the avatar, and add the moving chest. Shoulder and hip directions define the torso basis. The nose, ears and eyes orient the head. Missing legs use a planted stance. Feet use ankle positions and simplified boot alignment.
+3. **Inverse kinematics.** Two 0.30-unit bones cannot reach a wrist 0.80 units away. Clamp the target just inside 0.60. For lengths l and r and reach d, the elbow projects x = (l² − r² + d²)/(2d) along the reach. Its sideways distance is sqrt(l² − x²). The measured elbow selects the bend direction. Knees use the same solver. Near straight limbs, noisy depth and severe occlusion can still cause flips or clipping.
+4. **Rotations.** A quaternion stores a 3D rotation in four values. setFromUnitVectors rotates the model's upward axis onto an observed bone. Spherical interpolation softens pelvis rotation. Dot products inside angleTo give the elbow angle, close to 180° when straight.
+5. **Smoothing.** Each update moves a fraction 1 − exp(−dt/τ) toward the measurement. When dt equals τ, about 63% of the gap closes. This keeps behavior consistent across frame rates.
+6. **Classification.** A short history of wrist displacement relative to the chest separates forward, inward and rising movement. Minimum speed, travel and cooldown filter repeats. Posture uses hand height and calibrated body offsets. Movement labels never select a canned animation. The classifier is heuristic and needs real-user tuning.
+
+## Files and checks
+
+- web/app.mjs manages capture, calibration, preferences and scheduling. web/vision.js runs the two detector instances.
+- web/motion.mjs handles measurements, filtering, IK and labels. web/render.mjs draws the articulated model and training room. web/dashboard.mjs draws the camera and analytics. web/demo.mjs generates synthetic landmarks.
+- Run `py -3.12 verify.py` from the project root to check assets. Optional developer tests require Node 20+ for `node --test tests/motion.test.mjs`. No npm install needed.
+- Optional browser integration test with the server running in another terminal uses a separate environment. Run `py -3.12 -m venv .qa`, then `.\.qa\Scripts\python -m pip install playwright`, `.\.qa\Scripts\python -m playwright install chromium`, and `.\.qa\Scripts\python tests/browser.py`. It substitutes synthetic landmarks at the worker boundary. It does not measure model accuracy.
+- Bundled dependencies in web/vendor include Three.js 0.170.0 (MIT, THREE-LICENSE.txt), MediaPipe Tasks Vision 0.10.22-rc.20250304 from jsDelivr and the Google MediaPipe float16 v1 pose_landmarker_lite and hand_landmarker task bundles (Apache-2.0.txt). See [pose](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task) and [hand](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) sources.
+
+## Development observations
+
+Simulation.png is a screenshot of the running synthetic demo. A separate Linux headless Chromium test looped a 960×640 still image through a virtual camera with the real models. One dashboard reading was 10 pose updates/s, 20 draws/s and 91 ms pose worker round trip with software WebGL. The still reached step 3, then correctly waited for raised hands. No fingers were detected on this distant subject. This is a diagnostic sample, not a benchmark for a physical Windows camera. Tracking and rendering targets remain unverified on target hardware.

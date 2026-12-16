@@ -1,0 +1,260 @@
+import { Vector3 as V } from "./vendor/three.mjs";
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+export const mid = (a, b) => a.clone().lerp(b, 0.5);
+export const dist = (a, b) => a.distanceTo(b);
+export const valid = (p, i, c = 0.5) =>
+  !!p?.[i] &&
+  (p[i].visibility ?? 1) >= c &&
+  [p[i].x, p[i].y].every((n) => n >= 0 && n <= 1);
+export function scan(p, c = 0.5) {
+  return Object.entries({
+    Head: [0],
+    Shoulders: [11, 12],
+    "L arm": [13, 15],
+    "R arm": [14, 16],
+    Torso: [11, 12, 23, 24],
+    Hips: [23, 24],
+    Legs: [25, 26, 27, 28],
+  }).map(([name, ids]) => [name, ids.every((i) => valid(p, i, c))]);
+}
+// Keep bone lengths fixed. Project the observed elbow into the plane normal to the reach.
+export function ik(a, hint, target, l, r, pole = new V(0, -1, -0.3)) {
+  const axis = target.clone().sub(a);
+  const d = clamp(axis.length(), Math.abs(l - r) + 0.025, (l + r) * 0.998);
+  if (axis.length() < 0.0001) axis.set(0, 0, 1);
+  axis.normalize();
+  const bend = hint.clone().sub(a).projectOnPlane(axis);
+  if (bend.length() < 0.018) bend.copy(pole).projectOnPlane(axis);
+  if (bend.length() < 0.001) bend.set(1, 0, 0).projectOnPlane(axis);
+  const x = (l * l - r * r + d * d) / (2 * d);
+  return [
+    a
+      .clone()
+      .addScaledVector(axis, x)
+      .addScaledVector(bend.normalize(), Math.sqrt(Math.max(0, l * l - x * x))),
+    a.clone().addScaledVector(axis, d),
+  ];
+}
+export const steps = [
+  "Stand naturally",
+  "Spread both arms to the sides",
+  "Raise both hands above your eyes",
+  "Bring both hands beside your cheeks",
+  "Reach left hand toward camera",
+  "Reach right hand toward camera",
+  "Lean to your left",
+  "Lean to your right",
+  "Return to center",
+];
+export function features(p, w, aspect) {
+  const a = w.map((v) => new V(v.x, -v.y, -v.z));
+  const span = Math.max(0.06, Math.abs(p[11].x - p[12].x));
+  return {
+    x: (p[11].x + p[12].x) / 2,
+    y: (p[11].y + p[12].y) / 2,
+    head: p[0].y,
+    span,
+    width: dist(a[11], a[12]),
+    arms: [11, 12].map((i) => dist(a[i], a[i + 2]) + dist(a[i + 2], a[i + 4])),
+    torso: dist(mid(a[11], a[12]), mid(a[23], a[24])),
+    height: (Math.max(p[27].y, p[28].y) - p[0].y) / aspect,
+    reach: [11, 12].map((i) => a[i + 4].z - a[i].z),
+  };
+}
+export function accepts(i, p, f, b) {
+  const dx = (f.x - (b?.x ?? f.x)) / (b?.span || f.span);
+  return [
+    true,
+    p[15].x - p[16].x > 1.95 * f.span,
+    [15, 16].every((k) => p[k].y < p[0].y),
+    [15, 16].every(
+      (k) =>
+        Math.abs(p[k].x - p[0].x) < 0.87 * f.span &&
+        Math.abs(p[k].y - p[0].y) < 0.54 * f.span,
+    ),
+    f.reach[0] > 0.49 * f.arms[0],
+    f.reach[1] > 0.49 * f.arms[1],
+    dx > 0.18,
+    dx < -0.18,
+    Math.abs(dx) < 0.15,
+  ][i];
+}
+export function profile(samples) {
+  const b = samples[0];
+  return {
+    ...b,
+    arms: samples[1].arms,
+    reach: [samples[4].reach[0], samples[5].reach[1]],
+    lean: clamp((samples[6].x - samples[7].x) / b.span, 0.45, 1.6),
+    guard: samples[3].reach,
+  };
+}
+export function smooth(dt, ms) {
+  return 1 - Math.exp(-dt / Math.max(1, ms));
+}
+export class Motion {
+  constructor() {
+    this.last = -Infinity;
+    this.prev = [];
+    this.limbs = [];
+    this.cool = [0, 0];
+    this.traces = [[], []];
+    this.until = 0;
+  }
+  update({ p, w, t }, b, opt) {
+    const c = opt.conf;
+    if (![11, 12].every((i) => valid(p, i, c))) return null;
+    const reset = t - this.last > 300,
+      dt = reset ? 33 : Math.max(1, t - this.last);
+    this.last = t;
+    const mix = smooth(dt, opt.ms);
+    const raw = w.map((v) => new V(v.x, -v.y, -v.z));
+    const center = mid(raw[11], raw[12]);
+    const scale = 0.42 / clamp(b.width, 0.28, 0.52);
+    const gain = opt.gain;
+    const root = new V(
+      clamp(
+        ((((p[11].x + p[12].x) / 2 - b.x) * 0.42) / b.span) * gain,
+        -0.8,
+        0.8,
+      ),
+      1.44 +
+        clamp(
+          (((b.y - (p[11].y + p[12].y) / 2) * 0.42) / b.span / opt.aspect) *
+            gain,
+          -0.67,
+          0.25,
+        ),
+      0,
+    );
+    const q = raw.map((v, i) => {
+      let point = v.sub(center).multiplyScalar(scale).add(root);
+      if (!valid(p, i, c) && this.prev[i] && !reset)
+        point = this.prev[i].clone();
+      return reset ? point : this.prev[i].clone().lerp(point, mix);
+    });
+    this.prev = q.map((v) => v.clone());
+    const chest = mid(q[11], q[12]);
+    const hips = !opt.upper && [23, 24].every((i) => valid(p, i, c));
+    const pelvis = hips
+      ? mid(q[23], q[24])
+      : new V(chest.x * 0.65, chest.y - 0.52, 0);
+    pelvis.sub(chest).normalize().multiplyScalar(0.52).add(chest);
+    if (!valid(p, 0, c)) q[0] = chest.clone().add(new V(0, 0.19, 0.12));
+    let speed = [],
+      angles = [],
+      guard = [],
+      hit = "";
+    for (let j = 0; j < 2; j++) {
+      const i = 11 + j,
+        s = j ? -1 : 1;
+      q[23 + j] = pelvis.clone().add(new V(0.127 * s, 0, 0));
+      const foot =
+        !opt.upper && [25 + j, 27 + j].every((k) => valid(p, k, c))
+          ? q[27 + j]
+          : new V(pelvis.x * 0.45 + s * 0.21, 0.095, s * 0.115);
+      foot.y = clamp(foot.y, 0.095, 0.83);
+      [q[25 + j], q[27 + j]] = ik(
+        q[23 + j],
+        hips && valid(p, 25 + j, c) ? q[25 + j] : new V(foot.x, 0.53, 0.42),
+        foot,
+        0.436,
+        0.43,
+        new V(0, 0, 1),
+      );
+      const a = q[i],
+        ok = [i + 2, i + 4].every((k) => valid(p, k, c));
+      const len = clamp(b.arms[j] * scale, 0.52, 0.71);
+      const target = q[i + 4].clone().sub(a).multiplyScalar(gain).add(a);
+      if (!ok) {
+        target.copy(a).add(new V(0.08 * s, -0.46, 0.18));
+        q[i + 2] = a.clone().add(new V(0.13 * s, -0.24, -0.05));
+        if (this.limbs[j] && !reset) {
+          const hold = Math.exp(-dt / 180);
+          target.lerp(a.clone().add(this.limbs[j].hand), hold);
+          q[i + 2].lerp(a.clone().add(this.limbs[j].elbow), hold);
+        }
+        this.traces[j] = [];
+      }
+      [q[i + 2], q[i + 4]] = ik(a, q[i + 2], target, len * 0.52, len * 0.48);
+      const e = q[i + 2],
+        hand = q[i + 4];
+      this.limbs[j] = { hand: hand.clone().sub(a), elbow: e.clone().sub(a) };
+      angles.push(
+        Math.round(
+          (a.clone().sub(e).angleTo(hand.clone().sub(e)) * 180) / Math.PI,
+        ),
+      );
+      const history = this.traces[j];
+      if (reset) history.length = 0;
+      while (history.length && history[0].t < t - 245) history.shift();
+      const rel = hand.clone().sub(chest),
+        old = history[0] || { rel, t };
+      const d = rel.clone().sub(old.rel);
+      speed.push((d.length() * 1000) / Math.max(1, t - old.t));
+      if (ok) history.push({ rel, t });
+      guard.push(
+        ok && Math.abs(rel.x) < 0.34 && rel.z > 0.025
+          ? rel.y > 0.025
+            ? "High"
+            : rel.y > -0.27
+              ? "Low"
+              : ""
+          : "",
+      );
+      if (
+        ok &&
+        !reset &&
+        t > this.cool[j] &&
+        t - old.t >= 45 &&
+        speed[j] > 0.82 &&
+        d.length() > 0.145
+      ) {
+        let kind =
+          d.z > Math.max(0.12, Math.abs(d.x), d.y) &&
+          rel.z > clamp(b.reach[j] * scale * 0.62, 0.19, 0.37)
+            ? "straight"
+            : d.y > 0.145 && rel.z > 0.15
+              ? "uppercut"
+              : -s * d.x > 0.15 && rel.z > 0.125
+                ? "hook"
+                : "";
+        if (kind) {
+          hit = (j ? "Right " : "Left ") + kind;
+          this.cool[j] = t + 430;
+          history.length = 0;
+        }
+      }
+    }
+    const guardLabel =
+      guard[0] &&
+      guard[0] === guard[1] &&
+      q[15].z - chest.z < 0.46 &&
+      q[16].z - chest.z < 0.46
+        ? guard[0] + " guard"
+        : "";
+    const defense =
+      chest.y < 1.265
+        ? "Duck"
+        : Math.abs(chest.x) > b.lean * 0.115
+          ? chest.x > 0
+            ? "Left dodge"
+            : "Right dodge"
+          : guardLabel || "Neutral";
+    if (reset) this.until = 0;
+    if (hit) {
+      this.action = hit;
+      this.until = t + 380;
+    }
+    return {
+      q,
+      chest,
+      pelvis,
+      angles,
+      speed,
+      defense,
+      guardLabel,
+      action: t < this.until ? this.action : defense,
+    };
+  }
+}
