@@ -200,7 +200,11 @@ export function panel(
       "  /  " +
       h.length +
       " hands   " +
-      (source ? source.videoWidth + "×" + source.videoHeight : "synthetic")
+      (source
+        ? (source.videoWidth || source.width) +
+          "×" +
+          (source.videoHeight || source.height)
+        : "synthetic")
     : "Waiting for shoulders in frame";
   copy();
 }

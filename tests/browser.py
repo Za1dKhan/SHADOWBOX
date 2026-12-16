@@ -51,12 +51,32 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as api:
         page.wait_for_timeout(1000)
         print(page.locator('#guide').inner_text(),errors[:1],flush=True)
     page.wait_for_function("Object.keys(localStorage).some(k=>k.startsWith('profile3/'))",timeout=45000)
+    page.click('#trial')
+
+    page.wait_for_timeout(1300)
     page.evaluate('window.lost=true')
     page.wait_for_function("document.querySelector('#state').textContent==='Tracking lost'")
     page.evaluate('window.lost=false')
     page.wait_for_function("document.querySelector('#status').textContent.startsWith('LIVE')")
+    page.wait_for_timeout(700)
+    page.click('#trial')
+
+    page.wait_for_selector('#saveTrial')
+    page.wait_for_function("document.querySelector('#review').readyState>=1")
+    with page.expect_download() as download:
+        page.click('#saveTrial')
+    import zipfile, json
+    with zipfile.ZipFile(download.value.path()) as trial:
+        assert trial.testzip() is None
+        assert trial.read('comparison.webm').startswith(bytes.fromhex('1a45dfa3'))
+        data=json.loads(trial.read('motion.json'))
+        print(data['summary'])
+        assert data['summary']['lost'] and data['summary']['paired']
+        assert all(len(row['q'])==33 for row in data['rows'] if row['status']!='Lost')
+    page.click('#discard')
+    assert page.locator('#saveTrial').is_hidden()
     page.keyboard.press('Escape')
-    assert page.evaluate('document.querySelector("video").srcObject===null')
+    assert page.evaluate('document.querySelector("#camera").srcObject===null')
     assert not errors, errors
     print('PASS: popup, controls, 9 simulated steps, storage, loss, reacquisition and stop')
     browser.close()

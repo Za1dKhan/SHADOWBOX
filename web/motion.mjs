@@ -1,4 +1,10 @@
-import { depthFit, response, WristHistory, refineHands } from "./tracking.mjs";
+import {
+  alignLateral,
+  depthFit,
+  response,
+  WristHistory,
+  refineHands,
+} from "./tracking.mjs";
 import { Vector3 as V } from "./vendor/three.mjs";
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const mid = (a, b) => a.clone().lerp(b, 0.5);
@@ -131,6 +137,7 @@ export class Motion {
     }
     refineHands(raw, p, h, handAge ?? Infinity, b.span, opt.aspect, scale);
     const { merged, swapped } = this.history.update(raw, visible, t);
+    if (opt.upper) alignLateral(raw, p, opt.aspect, c);
     for (let j = 0; j < 2; j++) {
       if (visible[j]) this.seen[j] = t;
       if (b.depthGain) {

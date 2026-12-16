@@ -111,3 +111,50 @@ test("ambiguous or delayed hands cannot pull wrists together", () => {
   refine([[hand]], 0);
   assert.ok(raw[15].x > x);
 });
+
+test("touch and reverse without swapping glove identities", () => {
+  for (const sequence of [
+    [0.18, 0.09, 0.025, 0.09, 0.18, 0.19, 0.19, 0.19],
+    [0.18, 0.1, 0.02, 0.01, 0.08, 0.14, 0.19, 0.19],
+  ]) {
+    const run = tracker(38);
+    const samples = sequence.map((x, i) => run(frame(i * 33, x)));
+    assert.ok(samples.every((r) => r.tracking !== "Reassigned"));
+    assert.ok(samples.at(-1).q[15].x > 0.14);
+  }
+});
+test("a fast real crossover cannot lock the arms into a permanent swap", () => {
+  const run = tracker(38);
+  run(frame(0, 0.105));
+  let result;
+  for (let t = 33; t <= 330; t += 33) result = run(frame(t, -0.105));
+  assert.ok(result.q[15].x < -0.09);
+});
+
+import { compare, summarize } from "../web/trial.mjs";
+test("camera y down and rig y up align at matching shoulder proportions", () => {
+  const p = [],
+    q = [];
+  for (const [i, x, y] of [
+    [11, 0.6, 0.5],
+    [12, 0.4, 0.5],
+    [15, 0.7, 0.3],
+    [16, 0.3, 0.7],
+  ]) {
+    p[i] = { x, y, visibility: 1 };
+    q[i] = { x: (x - 0.5) * 2, y: 1.44 - (y - 0.5) };
+  }
+  const gap = compare(p, q, 2, 0.5);
+  assert.ok(gap.every((v) => v < 1e-6));
+  p[15].visibility = 0.01;
+  assert.equal(compare(p, q, 2, 0.5)[0], null);
+});
+test("trial summary separates missing frames from paired wrist gaps", () => {
+  const s = summarize([
+    { gap: [null, null], status: "Lost", ms: 12, t: 20 },
+    { gap: [0.2, 0.4], status: "Tracked", ms: 22, t: 80 },
+  ]);
+  assert.equal(s.paired, 1);
+  assert.equal(s.lost, 1);
+  assert.equal(s.worstTimeMs, 80);
+});

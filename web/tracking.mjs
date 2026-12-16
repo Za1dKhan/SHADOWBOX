@@ -24,6 +24,7 @@ export function response(dt, ms, delta) {
 
 export class WristHistory {
   tracks = [null, null];
+  correctingSince = null;
   update(raw, visible, t) {
     const center = raw[11].clone().lerp(raw[12], 0.5);
     const rel = (i) => raw[i].clone().sub(center);
@@ -45,7 +46,15 @@ export class WristHistory {
         flipped = cost(0, 1) + cost(1, 0);
       const near =
         this.tracks[0].pos.distanceTo(this.tracks[1].pos) < 0.24 || sep < 0.24;
+      // A reversal near contact looks like a crossing to a velocity predictor.
+      // Require independent evidence from the previous positions. Expire a
+      // correction after a brief dropout so model identities can recover.
+      const priorCost = (k) =>
+        this.tracks[0].pos.distanceTo(rel(15 + k)) +
+        this.tracks[1].pos.distanceTo(rel(16 - k));
       if (
+        priorCost(1) + 0.05 < priorCost(0) &&
+        (this.correctingSince === null || t - this.correctingSince < 115) &&
         flipped + (near ? 0.055 : 0.21) < direct &&
         (near || flipped < 0.22)
       ) {
@@ -54,6 +63,7 @@ export class WristHistory {
           [raw[i], raw[i + 1]] = [raw[i + 1], raw[i]];
       }
     }
+    this.correctingSince = swapped ? (this.correctingSince ?? t) : null;
     const merged = sep < 0.036 && fresh && visible.every(Boolean);
     for (let j = 0; j < 2; j++) {
       const prev = this.tracks[j];
@@ -135,4 +145,45 @@ export function restore(points, box) {
     y: box.y + v.y * box.h,
     z: v.z * box.w,
   }));
+}
+
+// For clearly extended lateral arms, trust the measured image direction
+// more than an inconsistent monocular depth reconstruction. Keep depth
+// and planar length unchanged. Ignore ambiguous foreshortened reaches.
+export function alignLateral(raw, p, aspect, c) {
+  for (const i of [11, 12]) {
+    const shoulder = raw[i],
+      wrist = raw[i + 4];
+    if (
+      [i + 2, i + 4].some(
+        (k) =>
+          p[k].visibility < c ||
+          p[k].x < 0 ||
+          p[k].x > 1 ||
+          p[k].y < 0 ||
+          p[k].y > 1,
+      )
+    )
+      continue;
+    if (
+      Math.abs(wrist.x - shoulder.x) < 0.34 ||
+      Math.abs(wrist.z - shoulder.z) > 0.29
+    )
+      continue;
+    for (const k of [i + 2, i + 4]) {
+      const x = raw[k].x - shoulder.x,
+        y = raw[k].y - shoulder.y;
+      const dx = p[k].x - p[i].x,
+        dy = (p[i].y - p[k].y) / aspect;
+      if (dx * x <= 0 || Math.abs(dx) < 0.035) continue;
+      const turn =
+        limit(Math.atan2(x * dy - y * dx, x * dx + y * dy), -0.24, 0.24) * 0.72;
+      const mx = x * Math.cos(turn) - y * Math.sin(turn) - x,
+        my = x * Math.sin(turn) + y * Math.cos(turn) - y;
+      for (let n = k; n <= (k === i + 4 ? i + 10 : k); n += 2) {
+        raw[n].x += mx;
+        raw[n].y += my;
+      }
+    }
+  }
 }

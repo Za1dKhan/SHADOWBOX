@@ -30,6 +30,16 @@ After calibration the seated crop uses shoulder width to give distant users more
 
 In web/tracking.mjs, the wrist assignment compares predicted paths and elbow distances. Fresh hand detections can refine wrist location when their match is unambiguous. During short overlaps the tracker may estimate a wrist position. Partial means a joint is missing, Overlap indicates a near-merged pair and Reassigned indicates a suspected swap. The dashboard skeleton shows the detector output so you can compare it with the corrected 3D rig. The percentage is mean visibility, not a motion accuracy score. Longer occlusions, blur and abrupt reversals can still cause identity errors. Fast changes get less smoothing, while small motions retain the chosen smoothing time.
 
+## Record a 24-second comparison
+
+After camera calibration click **Record 24s trial**. Use a plain background and keep other people out of view. The trial switches to mirror view. Follow the six prompts for four seconds each. Stay in the tab and keep the view and settings fixed. Finish early or pause to stop. Review the local side-by-side clip and click **Save trial ZIP** or **Discard**. Discard clears the in-memory review only. A new trial replaces the previous unsaved review.
+
+The ZIP contains comparison.webm (your face, camera surroundings and the rendered boxer, no audio) and motion.json (timestamped detector landmarks, settings, calibration measurements, rig coordinates and diagnostics). Share the ZIP privately only if comfortable. Keep trial files out of Git. You can share just motion.json for landmark analysis without images, but it cannot show what the detector missed.
+
+During capture the same source snapshot feeds pose inference and the comparison canvas. The recording shows the resulting pose beside the matching input. It does not measure end-to-end display delay. The timer in the clip matches the capture time t in milliseconds in the log. Frames where tracking is lost show the frozen boxer. Recording adds processing overhead, encoded video may skip frames, and the log covers processed responses only.
+
+The review highlights the largest paired discrepancy between the detected 2D wrists and the rig wrists in the frontal plane. Both are centered at the shoulders and scaled by their shoulder span with the camera aspect and vertical direction corrected. This is a diagnostic for replay, not a percentage of accuracy. Perspective, smoothing, body proportions and unreliable detector output can all contribute. Inspect the actual video before attributing a mismatch to the model.
+
 ## First physical test
 
 Start at 720p with default settings. Record the CV fps, draw fps and worker milliseconds after ten seconds. Repeat with Hands disabled. Measure again at 640×480. Worker time runs from starting the frame copy through receiving the pose result. It excludes sensor buffering, optional finger processing and display time. It cannot establish motion-to-screen latency. Use external high-frame-rate footage of your hand and the screen together to measure that.
@@ -45,7 +55,7 @@ Start at 720p with default settings. Record the CV fps, draw fps and worker mill
 - Stutter — switch off Hands first. Lower resolution, close the pop-out, shrink the window and check graphics acceleration. Increasing smoothing reduces jitter and adds delay. Try 25 ms for less lag or 80 ms for more stability.
 - Missing arms — improve front lighting and step back. Lower visibility slightly if needed. A lower threshold can admit bad estimates. If the camera disconnects, reconnect and click Restart camera.
 - Python not found — run `py -0p` to inspect installed interpreters. The fallback uses PATH Python 3.12 or newer. Only Python 3.12 was exercised during development. Re-extract into a fresh folder if the local environment or asset check fails.
-- Port occupied — close a previous launcher before reopening. The server only listens on IPv4 loopback. The camera stays in your browser. No video recording or server-side frame upload is implemented.
+- Port occupied — close a previous launcher before reopening. The server only listens on IPv4 loopback. The camera stays in your browser. Recording is opt-in and stays in the browser until you save a ZIP. No camera data is posted to a server.
 
 ## Engineering notes
 

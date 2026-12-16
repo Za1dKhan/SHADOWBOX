@@ -1,5 +1,7 @@
+import { trialController } from "./trial.mjs";
 import { framing, restore } from "./tracking.mjs";
-let wideUntil = 0;
+let wideUntil = 0,
+  zoom = 1;
 import { stage } from "./render.mjs";
 import {
   Motion,
@@ -13,7 +15,7 @@ import {
 import { demo } from "./demo.mjs";
 import { panel, pop, toggle } from "./dashboard.mjs";
 const $ = (id) => document.getElementById(id),
-  video = document.querySelector("video"),
+  video = $("camera"),
   progress = document.querySelector("progress");
 let scene;
 try {
@@ -23,6 +25,8 @@ try {
     "WebGL 2 unavailable. Enable graphics acceleration in Chrome or Edge and restart.";
   throw e;
 }
+const trial = trialController(),
+  input = document.createElement("canvas");
 const opt = { aspect: 16 / 9 };
 let mode = "idle",
   motion = new Motion(),
@@ -109,6 +113,12 @@ async function cameras() {
 }
 cameras();
 function show(packet = null, result = null) {
+  trial.enable(mode === "live" && !paused && step < 0 && !!base && !!result);
+  if (trial.recording && packet && packet.t === input.time) {
+    count++;
+    scene.draw(pose, bones);
+    trial.pair(packet, result, input, $("ring"), lat, opt);
+  }
   const p = packet?.p;
   const confidence = p
     ? Math.round(
@@ -138,7 +148,11 @@ function show(packet = null, result = null) {
     packet,
     result,
     opt,
-    mode === "live" && video.readyState >= 2 ? video : null,
+    mode === "live" && video.readyState >= 2
+      ? trial.recording && packet && packet.t === input.time
+        ? input
+        : video
+      : null,
     status,
     message,
     step >= 0,
@@ -150,6 +164,9 @@ function show(packet = null, result = null) {
   );
 }
 function stop(msg = "Camera off. Start again when ready.") {
+  trial.finish();
+  zoom = 1;
+  wideUntil = 0;
   session++;
   worker?.terminate();
   handWorker?.terminate();
@@ -182,6 +199,7 @@ function key() {
   );
 }
 function calibrate() {
+  trial.finish();
   if (mode !== "live") {
     if (mode !== "loading") live(true);
     return;
@@ -352,8 +370,10 @@ async function live(force = false) {
       if (
         !data.p ||
         [0, 11, 12, 13, 14, 15, 16].some((i) => !valid(data.p, i, opt.conf))
-      )
-        wideUntil = data.t + 900;
+      ) {
+        if (data.box?.w < 0.999 && !data.p) wideUntil = Infinity;
+        else wideUntil = Math.max(wideUntil, data.t + 900);
+      }
       data.handAge = latestHands ? data.t - latestHands.t : Infinity;
       data.h =
         opt.fingers && latestHands && Math.abs(latestHands.t - data.t) < 180
@@ -362,7 +382,15 @@ async function live(force = false) {
       if (!paused && lat < 400) receive(data);
       // If a newer frame arrived during inference, skip waiting for the next draw.
       if (!paused && video.readyState >= 2 && frameTime !== video.currentTime)
-        capture();
+        setTimeout(() => {
+          if (
+            token === session &&
+            !busy &&
+            !paused &&
+            video.currentTime !== frameTime
+          )
+            capture();
+        }, 0);
     };
     worker.postMessage({ init: true, full: opt.full });
   } catch (e) {
@@ -378,14 +406,32 @@ async function capture() {
   try {
     const W = video.videoWidth,
       H = video.videoHeight;
-    const { x, y, w, h } = framing(
+    // MediaPipe carries an ROI between frames. Limit the change per result.
+    const target = framing(
       opt.upper && step < 0 && t >= wideUntil ? base : null,
       W,
       H,
     );
+    zoom = Math.min(1, Math.max(target.w / W, zoom * 0.965));
+    if (target.w === W) zoom = 1;
+    const w = Math.round(zoom * W),
+      h = Math.round(zoom * H);
+    const blend = target.w === W ? 0 : (W - w) / (W - target.w);
+    const x = Math.round(target.x * blend),
+      y = Math.round(target.y * blend);
     const box = { x: x / W, y: y / H, w: w / W, h: h / H };
     const width = Math.min(opt.full ? 960 : 640, w);
-    const frame = await createImageBitmap(video, x, y, w, h, {
+    // Snapshot once, before inference. The worker and trial use exactly the same pixels.
+    const paired = trial.recording;
+    if (paired) {
+      if (input.width !== W || input.height !== H) {
+        input.width = W;
+        input.height = H;
+      }
+      input.time = t;
+      input.getContext("2d").drawImage(video, 0, 0, W, H);
+    }
+    const frame = await createImageBitmap(paired ? input : video, x, y, w, h, {
       resizeWidth: width,
       resizeHeight: Math.round((width * h) / w),
       resizeQuality: "low",
@@ -406,7 +452,7 @@ async function capture() {
 function loop(t) {
   requestAnimationFrame(loop);
   if (paused) return;
-  count++;
+  if (!trial.recording) count++;
   if (t - stamp >= 1000) {
     fps = Math.round((1000 * count) / (t - stamp));
     count = 0;
@@ -423,7 +469,7 @@ function loop(t) {
       show();
     }
   }
-  scene.draw(pose, bones);
+  if (!trial.recording) scene.draw(pose, bones);
 }
 $("live").onclick = () => live();
 $("full").onchange =
@@ -454,6 +500,7 @@ $("quick").onclick = () => {
   motion = new Motion();
 };
 $("pause").onclick = () => {
+  trial.finish();
   paused = !paused;
   $("pause").textContent = paused ? "P  Resume" : "P  Pause";
   start = 0;
@@ -473,6 +520,10 @@ views.forEach(
       views.forEach((b) => b.classList.toggle("on", b === button));
     }),
 );
+$("trial").onclick = () => {
+  if (!trial.recording) views[0].click();
+  trial.begin({ ...opt }, base);
+};
 onkeydown = (e) => {
   const k = e.key.toLowerCase();
   const id = { f1: "debug", f2: "bones", v: "overlay", p: "pause", c: "cal" }[

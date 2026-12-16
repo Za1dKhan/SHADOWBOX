@@ -243,3 +243,40 @@ body.pop #feed {
     right: 5px;
   }
 }
+#trialbox {
+  border: 1px solid #324867;
+  border-radius: 8px;
+  padding: 10px;
+  margin-top: 12px;
+  color: #b7cbe4;
+  font-size: 12px;
+  line-height: 1.45;
+}
+#trialbox button {
+  margin-right: 8px;
+}
+#saveTrial {
+  color: var(--mint);
+  font-weight: bold;
+  font-size: 14px;
+}
+#cue {
+  position: absolute;
+  top: 17%;
+  left: 6%;
+  width: 88%;
+  padding: 12px;
+  background: #061329ef;
+  color: var(--mint);
+  font: bold 17px Arial;
+  text-align: center;
+  border-radius: 7px;
+  pointer-events: none;
+}
+#review {
+  width: 100%;
+  margin: 7px 0;
+}
+#report {
+  color: white;
+}

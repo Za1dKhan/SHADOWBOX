@@ -10,7 +10,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                       '.mjs':'text/javascript','.wasm':'application/wasm'}
     def end_headers(self):
         self.send_header("Cache-Control","no-cache")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'")
         super().end_headers()
 
 if __name__ == '__main__':

@@ -22,6 +22,7 @@
         ><button id="bones">F2 Rig</button>
       </div>
       <div id="overlay"></div>
+      <div id="cue" hidden></div>
     </section>
     <aside>
       <div id="monitor">
@@ -42,6 +43,16 @@
         <button id="live">Start camera</button
         ><button id="demo">Simulate</button
         ><button id="cal">C &nbsp; Scan</button>
+      </div>
+      <div id="trialbox">
+        <button id="trial" disabled>Record 24s trial</button>After calibration ·
+        camera + boxer · local only, no audio
+        <div id="report" aria-live="polite"></div>
+        <video controls hidden id="review"></video
+        ><a hidden download="Shadowbox-Trial.zip" id="saveTrial"
+          >Save trial ZIP</a
+        >
+        <button id="discard" hidden>Discard</button>
       </div>
       <details open>
         <summary>Camera &amp; motion</summary>
@@ -102,6 +113,6 @@
       </footer>
     </aside>
   </main>
-  <video muted playsinline hidden></video>
+  <video id="camera" muted playsinline hidden></video>
   <script type="module" src="app.mjs"></script>
 </html>
