@@ -1,3 +1,5 @@
+import { framing, restore } from "./tracking.mjs";
+let wideUntil = 0;
 import { stage } from "./render.mjs";
 import {
   Motion,
@@ -56,9 +58,20 @@ let pose = new Motion().update(fixture, ref, {
   ms: 0,
   aspect: 16 / 9,
 });
-for (const id of ["gain", "ms", "conf", "upper", "mirror", "fingers", "res"]) {
+for (const id of [
+  "gain",
+  "ms",
+  "conf",
+  "upper",
+  "full",
+  "mirror",
+  "fingers",
+  "res",
+]) {
   const el = $(id),
-    saved = localStorage.getItem(id);
+    saved = localStorage.getItem(
+      ["upper", "ms"].includes(id) ? "adaptive/" + id : id,
+    );
   if (saved !== null) {
     if (el.type === "checkbox") el.checked = saved === "true";
     else el.value = saved;
@@ -68,7 +81,10 @@ for (const id of ["gain", "ms", "conf", "upper", "mirror", "fingers", "res"]) {
       el.type === "checkbox" ? el.checked : id === "res" ? el.value : +el.value;
     if (el.type === "range")
       el.nextElementSibling.value = el.value + (id === "ms" ? " ms" : "");
-    localStorage.setItem(id, opt[id]);
+    localStorage.setItem(
+      ["upper", "ms"].includes(id) ? "adaptive/" + id : id,
+      opt[id],
+    );
   };
   el.oninput();
 }
@@ -154,7 +170,16 @@ function stop(msg = "Camera off. Start again when ready.") {
   show();
 }
 function key() {
-  return "profile2/" + localStorage.device + "/" + opt.res + "/" + opt.upper;
+  return (
+    "profile3/" +
+    opt.full +
+    "/" +
+    localStorage.device +
+    "/" +
+    opt.res +
+    "/" +
+    opt.upper
+  );
 }
 function calibrate() {
   if (mode !== "live") {
@@ -162,6 +187,8 @@ function calibrate() {
     return;
   }
   step = 0;
+  motion = new Motion();
+  wideUntil = 0;
   start = 0;
   samples = [];
   batch = [];
@@ -214,7 +241,14 @@ function scanFrame(p, f, t) {
     batch = [];
   }
   message =
-    step + 1 + " / 9  ·  " + (hint || steps[step]) + (start ? "  ·  Hold" : "");
+    step +
+    1 +
+    " / 9  ·  " +
+    (hint ||
+      (opt.upper && step === 0
+        ? "Sit upright · keep both wrists visible"
+        : steps[step])) +
+    (start ? "  ·  Hold" : "");
 }
 function receive(packet) {
   const { p, w, t } = packet;
@@ -255,6 +289,7 @@ async function live(force = false) {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: {
         deviceId: $("device").value ? { exact: $("device").value } : undefined,
+        frameRate: { ideal: 60 },
         width: { ideal: width },
         height: { ideal: height },
       },
@@ -283,7 +318,11 @@ async function live(force = false) {
         $("fingers").checked = opt.fingers = false;
         return;
       }
-      if (data.h) latestHands = data;
+      if (data.h)
+        latestHands = {
+          t: data.t,
+          h: data.h.map((hand) => restore(hand, data.box)),
+        };
       handReady = true;
     };
     handWorker.postMessage({ init: true, hand: true });
@@ -309,13 +348,23 @@ async function live(force = false) {
       }
       busy = false;
       lat = performance.now() - data.t;
+      data.p = restore(data.p, data.box);
+      if (
+        !data.p ||
+        [0, 11, 12, 13, 14, 15, 16].some((i) => !valid(data.p, i, opt.conf))
+      )
+        wideUntil = data.t + 900;
+      data.handAge = latestHands ? data.t - latestHands.t : Infinity;
       data.h =
         opt.fingers && latestHands && Math.abs(latestHands.t - data.t) < 180
           ? latestHands.h
           : [];
-      if (!paused && lat < 800) receive(data);
+      if (!paused && lat < 400) receive(data);
+      // If a newer frame arrived during inference, skip waiting for the next draw.
+      if (!paused && video.readyState >= 2 && frameTime !== video.currentTime)
+        capture();
     };
-    worker.postMessage({ init: true });
+    worker.postMessage({ init: true, full: opt.full });
   } catch (e) {
     if (token === session)
       stop(e.name + " · " + e.message + " Try another camera or Simulate.");
@@ -327,10 +376,18 @@ async function capture() {
     t = performance.now();
   frameTime = video.currentTime;
   try {
-    const width = Math.min(640, video.videoWidth);
-    const frame = await createImageBitmap(video, {
+    const W = video.videoWidth,
+      H = video.videoHeight;
+    const { x, y, w, h } = framing(
+      opt.upper && step < 0 && t >= wideUntil ? base : null,
+      W,
+      H,
+    );
+    const box = { x: x / W, y: y / H, w: w / W, h: h / H };
+    const width = Math.min(opt.full ? 960 : 640, w);
+    const frame = await createImageBitmap(video, x, y, w, h, {
       resizeWidth: width,
-      resizeHeight: Math.round(width / opt.aspect),
+      resizeHeight: Math.round((width * h) / w),
       resizeQuality: "low",
     });
     if (token !== session) {
@@ -339,9 +396,9 @@ async function capture() {
     }
     if (opt.fingers && handReady && (!latestHands || t - latestHands.t >= 65)) {
       handReady = false;
-      handWorker.postMessage({ frame, t });
+      handWorker.postMessage({ frame, t, box });
     }
-    worker.postMessage({ frame, t }, [frame]);
+    worker.postMessage({ frame, t, box }, [frame]);
   } catch (e) {
     if (token === session) stop(String(e));
   }
@@ -369,9 +426,12 @@ function loop(t) {
   scene.draw(pose, bones);
 }
 $("live").onclick = () => live();
-$("device").onchange = $("res").onchange = () => {
-  if (mode === "live") live();
-};
+$("full").onchange =
+  $("device").onchange =
+  $("res").onchange =
+    () => {
+      if (mode === "live") live();
+    };
 $("upper").onchange = () => {
   if (mode === "live") calibrate();
 };

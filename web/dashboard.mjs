@@ -194,6 +194,8 @@ export function panel(
       "°  •  " +
       pose.defense +
       "\n" +
+      pose.tracking +
+      " · " +
       pose.action +
       "  /  " +
       h.length +

@@ -8,8 +8,8 @@ An offline, single-person webcam prototype. This milestone ends at retargeting a
 2. Extract **all** files to a writable folder. Open the folder containing Play.cmd. Double-click Play.cmd or run `.\Play.cmd` from PowerShell. It calls Setup.cmd, creates a project-only .venv, checks bundled SHA-256 hashes and runs launch.py. No pip packages, model downloads, accounts or external server required. Debug.cmd starts with the rig overlay.
 3. Keep the console open. If your default browser doesn't open the app, go to http://127.0.0.1:8765/ in Chrome or Edge. Do not double-click index.html. Try Simulate to check rendering without granting webcam permission.
 4. Pick a camera and request a resolution. Press Start camera and allow video. After permission, named devices should be available. The actual frame size appears under the feed. Choosing another device or resolution restarts capture.
-5. Face the camera with your face, shoulders, elbows and wrists visible. Leave space on both sides. Try Upper only if your legs are out of view. Follow the nine prompts. Use your own left and right. Hold each position for about 0.75 seconds and at least three valid samples. Use small, comfortable movements. Avoid contact with nearby objects. The silhouette is a guide. The colored labels measure landmark visibility.
-6. After neutral capture you can finish early with neutral measurements if a pose is hard to detect. This substitutes default reach and lean thresholds. C repeats calibration. Preferences and summaries are saved in browser local storage for this origin. Profiles depend on camera ID, requested size and upper-only mode. Clear site data to erase them. Recalibrate after changing camera placement.
+5. Face the camera with your face, shoulders, elbows and wrists visible. Leave space on both sides. Seated is on by default. Turn it off to track your legs. Follow the nine prompts. Use your own left and right. Hold each position for about 0.75 seconds and at least three valid samples. Use small, comfortable movements. Avoid contact with nearby objects. The silhouette is a guide. The colored labels measure landmark visibility.
+6. After neutral capture you can finish early with neutral measurements if a pose is hard to detect. This substitutes default reach and lean thresholds. C repeats calibration. Preferences and summaries are saved in browser local storage for this origin. Profiles depend on camera ID, requested size and seated mode and pose model. Clear site data to erase them. Recalibrate after changing camera placement.
 7. Press F1 or Pop out for the second window and put it beside the main view. Allow local pop-ups if prompted. P freezes the app, leaving the camera open. Escape releases the camera. Close both tabs and press Ctrl+C in the terminal to stop the server.
 
 | Control | Function |
@@ -19,6 +19,16 @@ An offline, single-person webcam prototype. This milestone ends at retargeting a
 | F2 | Virtual joint connections |
 | V | Camera inset. Drag its bottom-right corner to resize. |
 | Camera & motion | Change smoothing time, sensitivity, visibility threshold, legs, hand inference and camera mirroring. |
+
+## Seated tracking update
+
+Start with Seated, Full pose model and Hands checked. The new default smoothing time is 38 ms. Recalibrate in your chair, keeping your shoulders, elbows and wrists in view. Rest your hands above the desk during the first prompt. Complete all nine prompts to fit the reach of each arm. If the CV rate is low, try Lite by unchecking Full pose model. This restarts capture and uses a separate calibration profile. Hands can also be switched off to reduce CPU load.
+
+The game uses the pretrained Full or Lite model. It fits a small local correction for each arm from the median guard and reach measurements. This scales depth beyond guard toward 90% of measured arm length at comfortable extension. A bounded gain and regularization limit overcorrection. Using the neutral shortcut skips this fit. No frames are stored or sent for training.
+
+After calibration the seated crop uses shoulder width to give distant users more of the inference image. The feed stays full width. When landmarks disappear, the tracker returns to the wider frame. Cropping cannot recover detail absent from the camera image.
+
+In web/tracking.mjs, the wrist assignment compares predicted paths and elbow distances. Fresh hand detections can refine wrist location when their match is unambiguous. During short overlaps the tracker may estimate a wrist position. Partial means a joint is missing, Overlap indicates a near-merged pair and Reassigned indicates a suspected swap. The dashboard skeleton shows the detector output so you can compare it with the corrected 3D rig. The percentage is mean visibility, not a motion accuracy score. Longer occlusions, blur and abrupt reversals can still cause identity errors. Fast changes get less smoothing, while small motions retain the chosen smoothing time.
 
 ## First physical test
 
@@ -39,7 +49,7 @@ Start at 720p with default settings. Record the CV fps, draw fps and worker mill
 
 ## Engineering notes
 
-Python serves static files. Three.js draws an original procedural boxer. Two browser workers run MediaPipe Tasks Vision locally and exchange timestamped ImageBitmaps and landmarks via postMessage. Each model has at most one frame in flight. Body inference uses frames up to 640 pixels wide, preserving aspect ratio. Old hand results expire and poses older than 800 ms are discarded. The rendering loop can redraw the last pose independently.
+Python serves static files. Three.js draws an original procedural boxer. Two browser workers run MediaPipe Tasks Vision locally and exchange timestamped ImageBitmaps and landmarks via postMessage. Each model has at most one frame in flight. Body inference uses frames up to 960 pixels wide in Full or 640 in Lite, preserving aspect ratio. Old hand results expire and poses older than 400 ms are discarded. The rendering loop can redraw the last pose independently.
 
 This architecture keeps capture and rendering in one browser. Godot, Unity and Unreal have strong animation editors but require a separate engine installation and an integration layer for Python tracking. Panda3D keeps the client in Python with additional native packages. Here the Python standard library and bundled JS avoid that installation work. MediaPipe Pose supplies estimated depth and 33 landmarks including eyes and feet. MoveNet and common YOLO pose variants would need additional work for equivalent depth and finger detail. Hand Landmarker independently draws 21 points per detected hand. Gloves use the pose forearm and coarse palm direction. Individual fingers do not articulate inside the gloves.
 
@@ -54,9 +64,9 @@ This architecture keeps capture and rendering in one browser. Godot, Unity and U
 
 - web/app.mjs manages capture, calibration, preferences and scheduling. web/vision.js runs the two detector instances.
 - web/motion.mjs handles measurements, filtering, IK and labels. web/render.mjs draws the articulated model and training room. web/dashboard.mjs draws the camera and analytics. web/demo.mjs generates synthetic landmarks.
-- Run `py -3.12 verify.py` from the project root to check assets. Optional developer tests require Node 20+ for `node --test tests/motion.test.mjs`. No npm install needed.
+- Run `py -3.12 verify.py` from the project root to check assets. Optional developer tests require Node 20+ for `node --test tests/motion.test.mjs tests/tracking.test.mjs`. No npm install needed.
 - Optional browser integration test with the server running in another terminal uses a separate environment. Run `py -3.12 -m venv .qa`, then `.\.qa\Scripts\python -m pip install playwright`, `.\.qa\Scripts\python -m playwright install chromium`, and `.\.qa\Scripts\python tests/browser.py`. It substitutes synthetic landmarks at the worker boundary. It does not measure model accuracy.
-- Bundled dependencies in web/vendor include Three.js 0.170.0 (MIT, THREE-LICENSE.txt), MediaPipe Tasks Vision 0.10.22-rc.20250304 from jsDelivr and the Google MediaPipe float16 v1 pose_landmarker_lite and hand_landmarker task bundles (Apache-2.0.txt). See [pose](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task) and [hand](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) sources.
+- Bundled dependencies in web/vendor include Three.js 0.170.0 (MIT, THREE-LICENSE.txt), MediaPipe Tasks Vision 0.10.22-rc.20250304 from jsDelivr and the Google MediaPipe float16 v1 pose_landmarker_lite, [pose_landmarker_full](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task) and hand_landmarker task bundles (Apache-2.0.txt). See [pose](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task) and [hand](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) sources.
 
 ## Development observations
 

@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as api:
     for i in range(12):
         page.wait_for_timeout(1000)
         print(page.locator('#guide').inner_text(),errors[:1],flush=True)
-    page.wait_for_function("Object.keys(localStorage).some(k=>k.startsWith('profile2/'))",timeout=45000)
+    page.wait_for_function("Object.keys(localStorage).some(k=>k.startsWith('profile3/'))",timeout=45000)
     page.evaluate('window.lost=true')
     page.wait_for_function("document.querySelector('#state').textContent==='Tracking lost'")
     page.evaluate('window.lost=false')

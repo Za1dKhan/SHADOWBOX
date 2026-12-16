@@ -19,7 +19,7 @@ onmessage = async ({ data }) => {
       if (!data.hand)
         pose = await PoseLandmarker.createFromOptions(
           files,
-          options("pose_landmarker_lite"),
+          options(data.full ? "pose_landmarker_full" : "pose_landmarker_lite"),
         );
       else
         hands = await HandLandmarker.createFromOptions(files, {
@@ -29,15 +29,15 @@ onmessage = async ({ data }) => {
       postMessage({ ready: true });
       return;
     }
-    const { frame, t } = data;
+    const { frame, t, box } = data;
     try {
       if (hands) {
-        postMessage({ h: hands.detectForVideo(frame, t).landmarks, t });
+        postMessage({ h: hands.detectForVideo(frame, t).landmarks, t, box });
         return;
       }
       const p = pose.detectForVideo(frame, t);
 
-      postMessage({ p: p.landmarks[0], w: p.worldLandmarks[0], t });
+      postMessage({ p: p.landmarks[0], w: p.worldLandmarks[0], t, box });
     } finally {
       frame.close();
     }

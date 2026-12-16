@@ -1,3 +1,4 @@
+import { depthFit, response, WristHistory, refineHands } from "./tracking.mjs";
 import { Vector3 as V } from "./vendor/three.mjs";
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const mid = (a, b) => a.clone().lerp(b, 0.5);
@@ -87,6 +88,13 @@ export function profile(samples) {
     reach: [samples[4].reach[0], samples[5].reach[1]],
     lean: clamp((samples[6].x - samples[7].x) / b.span, 0.45, 1.6),
     guard: samples[3].reach,
+    depthGain: [0, 1].map((j) =>
+      depthFit(
+        samples[3].reach[j],
+        samples[4 + j].reach[j],
+        samples[1].arms[j],
+      ),
+    ),
   };
 }
 export function smooth(dt, ms) {
@@ -97,11 +105,13 @@ export class Motion {
     this.last = -Infinity;
     this.prev = [];
     this.limbs = [];
+    this.seen = [-Infinity, -Infinity];
+    this.history = new WristHistory();
     this.cool = [0, 0];
     this.traces = [[], []];
     this.until = 0;
   }
-  update({ p, w, t }, b, opt) {
+  update({ p, w, t, h, handAge }, b, opt) {
     const c = opt.conf;
     if (![11, 12].every((i) => valid(p, i, c))) return null;
     const reset = t - this.last > 300,
@@ -112,6 +122,22 @@ export class Motion {
     const center = mid(raw[11], raw[12]);
     const scale = 0.42 / clamp(b.width, 0.28, 0.52);
     const gain = opt.gain;
+    const visible = [0, 1].map(
+      (j) => valid(p, 13 + j, c) && valid(p, 15 + j, c),
+    );
+    if (reset) {
+      this.history = new WristHistory();
+      this.seen = [-Infinity, -Infinity];
+    }
+    refineHands(raw, p, h, handAge ?? Infinity, b.span, opt.aspect, scale);
+    const { merged, swapped } = this.history.update(raw, visible, t);
+    for (let j = 0; j < 2; j++) {
+      if (visible[j]) this.seen[j] = t;
+      if (b.depthGain) {
+        const z = raw[15 + j].z - raw[11 + j].z - b.guard[j];
+        raw[15 + j].z += Math.max(0, z) * (b.depthGain[j] - 1);
+      }
+    }
     const root = new V(
       clamp(
         ((((p[11].x + p[12].x) / 2 - b.x) * 0.42) / b.span) * gain,
@@ -131,7 +157,12 @@ export class Motion {
       let point = v.sub(center).multiplyScalar(scale).add(root);
       if (!valid(p, i, c) && this.prev[i] && !reset)
         point = this.prev[i].clone();
-      return reset ? point : this.prev[i].clone().lerp(point, mix);
+      if (reset) return point;
+      const alpha =
+        i >= 13 && i <= 22
+          ? response(dt, opt.ms, point.distanceTo(this.prev[i]))
+          : mix;
+      return this.prev[i].clone().lerp(point, alpha);
     });
     this.prev = q.map((v) => v.clone());
     const chest = mid(q[11], q[12]);
@@ -141,6 +172,17 @@ export class Motion {
       : new V(chest.x * 0.65, chest.y - 0.52, 0);
     pelvis.sub(chest).normalize().multiplyScalar(0.52).add(chest);
     if (!valid(p, 0, c)) q[0] = chest.clone().add(new V(0, 0.19, 0.12));
+    // Suppress paired inward sweeps into guard without masking a single hook.
+    const closing =
+      dist(q[15], q[16]) < 0.33 &&
+      [0, 1].every((j) => {
+        const prev = this.traces[j][0];
+        return (
+          prev &&
+          t - prev.t <= 245 &&
+          (j ? -1 : 1) * (prev.rel.x - (q[15 + j].x - chest.x)) > 0.065
+        );
+      });
     let speed = [],
       angles = [],
       guard = [],
@@ -167,11 +209,15 @@ export class Motion {
       const len = clamp(b.arms[j] * scale, 0.52, 0.71);
       const target = q[i + 4].clone().sub(a).multiplyScalar(gain).add(a);
       if (!ok) {
-        target.copy(a).add(new V(0.08 * s, -0.46, 0.18));
+        const wristVisible = valid(p, i + 4, c);
+        if (!wristVisible) target.copy(a).add(new V(0.08 * s, -0.46, 0.18));
         q[i + 2] = a.clone().add(new V(0.13 * s, -0.24, -0.05));
         if (this.limbs[j] && !reset) {
-          const hold = Math.exp(-dt / 180);
-          target.lerp(a.clone().add(this.limbs[j].hand), hold);
+          const hold = Math.exp(
+            -Math.min(dt, Math.max(0, t - this.seen[j] - 155)) / 210,
+          );
+          if (!wristVisible)
+            target.lerp(a.clone().add(this.limbs[j].hand), hold);
           q[i + 2].lerp(a.clone().add(this.limbs[j].elbow), hold);
         }
         this.traces[j] = [];
@@ -186,13 +232,14 @@ export class Motion {
         ),
       );
       const history = this.traces[j];
-      if (reset) history.length = 0;
-      while (history.length && history[0].t < t - 245) history.shift();
+      if (reset || merged || swapped || closing) history.length = 0;
+      while (history.length && history[0].t < t - 185 && history.length > 1)
+        history.shift();
       const rel = hand.clone().sub(chest),
-        old = history[0] || { rel, t };
+        old = history[0] && t - history[0].t <= 245 ? history[0] : { rel, t };
       const d = rel.clone().sub(old.rel);
       speed.push((d.length() * 1000) / Math.max(1, t - old.t));
-      if (ok) history.push({ rel, t });
+      if (ok && !merged && !swapped) history.push({ rel, t });
       guard.push(
         ok && Math.abs(rel.x) < 0.34 && rel.z > 0.025
           ? rel.y > 0.025
@@ -253,6 +300,13 @@ export class Motion {
       angles,
       speed,
       defense,
+      tracking: merged
+        ? "Overlap"
+        : swapped
+          ? "Reassigned"
+          : visible.every(Boolean)
+            ? "Tracked"
+            : "Partial",
       guardLabel,
       action: t < this.until ? this.action : defense,
     };

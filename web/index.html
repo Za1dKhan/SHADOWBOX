@@ -45,6 +45,10 @@
       </div>
       <details open>
         <summary>Camera &amp; motion</summary>
+        <label
+          ><input type="checkbox" id="full" checked />Full pose model · turn off
+          for Lite</label
+        >
         <div class="row">
           <select id="device">
             <option value="">Default webcam</option></select
@@ -61,7 +65,7 @@
             type="range"
             min="0"
             max="180"
-            value="52" /><output></output
+            value="38" /><output></output
         ></label>
         <label
           >Sensitivity
@@ -84,7 +88,7 @@
             value=".5" /><output></output
         ></label>
         <div class="row">
-          <label><input type="checkbox" id="upper" />Upper only</label
+          <label><input type="checkbox" id="upper" checked />Seated</label
           ><label><input type="checkbox" id="fingers" checked />Hands</label
           ><label
             ><input type="checkbox" id="mirror" checked />Mirror feed</label
