@@ -1,0 +1,8 @@
+# The asset manifest hashes LF text and exact binary bytes.
+web/vendor/**/*.txt text eol=lf
+web/vendor/**/*.js text eol=lf
+web/vendor/**/*.mjs text eol=lf
+*.wasm binary
+*.task binary
+*.png binary
+*.cmd -text
