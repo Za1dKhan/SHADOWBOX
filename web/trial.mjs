@@ -254,6 +254,8 @@ export function trialController() {
       status,
       gap,
       action: pose?.action,
+      strike: pose?.strike,
+      recovered: pose?.recovered,
       p: packet.p,
       w: packet.w,
       h: packet.h,
@@ -289,6 +291,7 @@ export function trialController() {
     );
     ctx.fillStyle = "white";
     ctx.fillText(prompts[stage], 22, 464);
+    ctx.fillText(pose?.action ?? "No pose", 660, 464);
   }
   return {
     pair,

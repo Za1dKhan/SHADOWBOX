@@ -30,6 +30,8 @@ After calibration the seated crop uses shoulder width to give distant users more
 
 In web/tracking.mjs, the wrist assignment compares predicted paths and elbow distances. Fresh hand detections can refine wrist location when their match is unambiguous. During short overlaps the tracker may estimate a wrist position. Partial means a joint is missing, Overlap indicates a near-merged pair and Reassigned indicates a suspected swap. The dashboard skeleton shows the detector output so you can compare it with the corrected 3D rig. The percentage is mean visibility, not a motion accuracy score. Longer occlusions, blur and abrupt reversals can still cause identity errors. Fast changes get less smoothing, while small motions retain the chosen smoothing time.
 
+In Seated mode a rapid elbow lift on one side helps detect a jab when depth is unreliable. A fresh, unambiguous hand detection can keep a glove raised when the pose model loses a wrist against clothing. Recovered hands alone cannot score a strike. The left glove is turquoise and the right glove is blue. Trial video shows the current action, and motion.json records individual strike events and which wrists were recovered.
+
 ## Record a 24-second comparison
 
 After camera calibration click **Record 24s trial**. Use a plain background and keep other people out of view. The trial switches to mirror view. Follow the six prompts for four seconds each. Stay in the tab and keep the view and settings fixed. Finish early or pause to stop. Review the local side-by-side clip and click **Save trial ZIP** or **Discard**. Discard clears the in-memory review only. A new trial replaces the previous unsaved review.

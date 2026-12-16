@@ -123,10 +123,10 @@ export function stage(canvas) {
     [0, 0.045],
   ]);
   suit(torso, blue, 0, [
-    [0.154, -0.35],
-    [0.177, -0.3],
-    [0.221, -0.18],
-    [0.225, -0.15],
+    [0.158, -0.35],
+    [0.183, -0.3],
+    [0.222, -0.18],
+    [0.228, -0.15],
   ]);
   for (let s of [-1, 1]) {
     box(torso, aqua, s * 0.076, -0.131, 0.151, 0.026, 0.123, 0.009).rotation.z =
@@ -141,8 +141,8 @@ export function stage(canvas) {
     [0, 0.096],
   ]);
   suit(shorts, ink, 0, [
-    [0.196, 0.002],
-    [0.165, 0.085],
+    [0.202, 0.002],
+    [0.168, 0.085],
   ]);
   box(shorts, aqua, 0, 0.04, 0.124, 0.084, 0.052, 0.012);
   const neck = segment(skin, 0.069, 0.064);
@@ -174,8 +174,17 @@ export function stage(canvas) {
     const s = j ? -1 : 1,
       glove = group(),
       boot = group();
-    ball(glove, blue, 0, 0.034, 0, 0.101, 0.116, 0.103);
-    ball(glove, blue, -s * 0.07, 0.012, 0.046, 0.054, 0.074, 0.05);
+    ball(glove, j ? blue : 0x00bdd8, 0, 0.034, 0, 0.101, 0.116, 0.103);
+    ball(
+      glove,
+      j ? blue : 0x00bdd8,
+      -s * 0.07,
+      0.012,
+      0.046,
+      0.054,
+      0.074,
+      0.05,
+    );
     ball(glove, ink, 0, -0.047, 0, 0.087, 0.064, 0.085);
     for (let k of [-1, 1])
       ball(glove, aqua, 0, -0.05 + k * 0.015, 0, 0.087, 0.009, 0.086);

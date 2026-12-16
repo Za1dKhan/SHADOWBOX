@@ -187,3 +187,65 @@ export function alignLateral(raw, p, aspect, c) {
     }
   }
 }
+
+// Seated users often have elbows below the frame and dark sleeves against
+// a dark torso. Use independent palm observations to recover a missing wrist.
+// Reserve hands belonging to a visible wrist before attempting recovery.
+export function recoverWrists(p, hands, age, span, aspect, valid) {
+  const result = [null, null];
+  if (!hands?.length || Math.abs(age) > 105) return result;
+  const distance = (a, b) => Math.hypot(a.x - b.x, (a.y - b.y) / aspect) / span;
+  const candidates = hands
+    .map((h) => h[0])
+    .filter((a) => a && a.x >= 0 && a.x <= 1 && a.y >= 0 && a.y <= 1);
+  for (const j of [0, 1]) {
+    if (valid(15 + j)) continue;
+    const other = 16 - j;
+    const options = candidates.filter((a) => {
+      if (valid(other) && distance(a, p[other]) < 0.24) return false;
+      // Require a clear shoulder association when the pose wrist is lost.
+      const d = distance(a, p[11 + j]);
+      return (
+        d < 1.15 &&
+        d + 0.12 < distance(a, p[12 - j]) &&
+        (valid(other) ||
+          distance(a, p[other]) > 0.18 ||
+          candidates.length === 2)
+      );
+    });
+    if (options.length === 1) result[j] = options[0];
+  }
+  if (result[0] && result[1] && distance(...result) < 0.17) return [null, null];
+  return result;
+}
+
+// Toward-camera jabs can have almost no world-space wrist displacement.
+// Look for rapid unilateral elbow lift and foreshortening, measured in
+// calibrated shoulder widths. Re-arm only after the elbow comes back down.
+export class SeatedReach {
+  samples = [];
+  active = false;
+  update(t, drop, otherDrop, dx, dy, depth, blocked) {
+    this.samples = this.samples.filter((a) => t - a.t <= 240);
+    if (!this.samples.length || drop > 0.44 || blocked) this.active = false;
+    const rise = Math.max(0, ...this.samples.map((a) => a.drop - drop));
+    const start =
+      !blocked &&
+      !this.active &&
+      drop < 0.37 &&
+      rise > 0.155 &&
+      otherDrop > drop + 0.115 &&
+      Math.abs(dx) < 0.78 &&
+      dy > -0.55 &&
+      dy < 0.18 &&
+      drop - dy < 0.63 &&
+      depth > 0.24;
+    if (start) {
+      this.active = true;
+      this.samples = [];
+    }
+    if (Number.isFinite(drop))
+      this.samples.push({ t, drop: limit(drop, 0, 0.53) });
+    return { start, extended: this.active && drop < 0.405 };
+  }
+}

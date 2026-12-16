@@ -158,3 +158,72 @@ test("trial summary separates missing frames from paired wrist gaps", () => {
   assert.equal(s.lost, 1);
   assert.equal(s.worstTimeMs, 80);
 });
+
+for (const j of [0, 1]) {
+  test(
+    "Seated jab from a cropped elbow, return and repeat on side " + j,
+    () => {
+      const run = tracker(38);
+      function sample(t, raised) {
+        const d = frame(t);
+        for (const k of [0, 1]) {
+          const u = base.span * opt.aspect;
+          d.p[11 + k].y = 0.8;
+          d.p[13 + k].y = 0.8 + (raised && k === j ? 0.15 : 0.5) * u;
+          d.p[15 + k].y = 0.8 - 0.17 * u;
+        }
+        return run(d);
+      }
+      const name = j ? "Right straight" : "Left straight";
+      sample(0, false);
+      const first = sample(80, true);
+      assert.equal(first.strike, name);
+      assert.ok(first.q[15 + j].z > 0.4);
+      assert.equal(sample(125, true).strike, "");
+      assert.equal(sample(205, false).strike, "");
+      assert.equal(sample(415, true).strike, name);
+    },
+  );
+  test(
+    "Clear forward depth remains usable from a compact guard on side " + j,
+    () => {
+      const run = tracker();
+      run(frame(0, 0.11));
+      const d = frame(100, 0.11);
+      d.w[15 + j].z = -0.57;
+      assert.equal(run(d).strike, j ? "Right straight" : "Left straight");
+    },
+  );
+}
+test("Paired high block with elbows lifting together produces no strikes", () => {
+  const run = tracker();
+  run(frame(0, 0.1));
+  for (const t of [65, 125, 215]) {
+    const d = frame(t, 0.085);
+    for (const i of [13, 14]) d.p[i].y = d.p[i - 2].y + 0.035;
+    const a = run(d);
+    assert.equal(a.strike, "");
+    assert.equal(a.guardLabel, "High guard");
+  }
+});
+test("Independent hands can recover a lost wrist without stealing the other glove", () => {
+  const run = tracker();
+  run(frame(0));
+  for (const t of [55, 150, 250, 350, 450, 550]) {
+    const d = frame(t);
+    d.handAge = 45;
+    d.h = [[d.p[16]], [d.p[15]]];
+    d.p[15] = { ...d.p[15], visibility: 0.14, y: 1.37 };
+    const a = run(d);
+    assert.deepEqual(a.recovered, [true, false]);
+    assert.ok(a.q[15].y > a.chest.y);
+    assert.equal(a.strike, "");
+  }
+  for (const stale of [false, true]) {
+    const d = frame(600 + Number(stale) * 40);
+    d.handAge = stale ? 160 : 0;
+    d.h = [[stale ? d.p[15] : d.p[16]]];
+    d.p[15] = { ...d.p[15], visibility: 0.1 };
+    assert.deepEqual(run(d).recovered, [false, false]);
+  }
+});

@@ -4,6 +4,8 @@ import {
   response,
   WristHistory,
   refineHands,
+  recoverWrists,
+  SeatedReach,
 } from "./tracking.mjs";
 import { Vector3 as V } from "./vendor/three.mjs";
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -112,7 +114,9 @@ export class Motion {
     this.prev = [];
     this.limbs = [];
     this.seen = [-Infinity, -Infinity];
+    this.wristSeen = [-Infinity, -Infinity];
     this.history = new WristHistory();
+    this.reaches = [new SeatedReach(), new SeatedReach()];
     this.cool = [0, 0];
     this.traces = [[], []];
     this.until = 0;
@@ -133,18 +137,96 @@ export class Motion {
     );
     if (reset) {
       this.history = new WristHistory();
+      this.reaches = [new SeatedReach(), new SeatedReach()];
       this.seen = [-Infinity, -Infinity];
+      this.wristSeen = [-Infinity, -Infinity];
+    }
+    const recovered = opt.upper
+      ? recoverWrists(p, h, handAge ?? Infinity, b.span, opt.aspect, (i) =>
+          valid(p, i, c),
+        )
+      : [null, null];
+    const wristOK = (j) => valid(p, 15 + j, c) || !!recovered[j];
+    for (const j of [0, 1]) {
+      const hand = recovered[j];
+      if (!hand) continue;
+      const unit = 0.42 / (b.span * scale);
+      raw[15 + j]
+        .copy(center)
+        .add(
+          new V(
+            (hand.x - (p[11].x + p[12].x) / 2) * unit,
+            (((p[11].y + p[12].y) / 2 - hand.y) * unit) / opt.aspect,
+            0.245 / scale,
+          ),
+        );
     }
     refineHands(raw, p, h, handAge ?? Infinity, b.span, opt.aspect, scale);
     const { merged, swapped } = this.history.update(raw, visible, t);
     if (opt.upper) alignLateral(raw, p, opt.aspect, c);
     for (let j = 0; j < 2; j++) {
       if (visible[j]) this.seen[j] = t;
+      if (wristOK(j)) this.wristSeen[j] = t;
       if (b.depthGain) {
         const z = raw[15 + j].z - raw[11 + j].z - b.guard[j];
         raw[15 + j].z += Math.max(0, z) * (b.depthGain[j] - 1);
       }
     }
+    const unit = b.span * opt.aspect;
+    const drop = [0, 1].map((j) => (p[13 + j].y - p[11 + j].y) / unit);
+    const wrists = [0, 1].map((j) => recovered[j] || p[15 + j]);
+    const paired =
+      opt.upper &&
+      wristOK(0) &&
+      wristOK(1) &&
+      Math.abs(wrists[0].x - wrists[1].x) < 0.68 * b.span &&
+      wrists.every(
+        (v) =>
+          v.y < (p[11].y + p[12].y) / 2 + 0.08 * unit &&
+          v.y > p[0].y - 0.42 * unit,
+      );
+    const guardingHands =
+      opt.upper &&
+      h?.length === 2 &&
+      Math.abs(handAge) <= 90 &&
+      Math.abs(h[0][0].x - h[1][0].x) < 0.65 * b.span &&
+      h.every(
+        (hand) =>
+          Math.abs(hand[0].x - (p[11].x + p[12].x) / 2) < 0.55 * b.span &&
+          hand[0].y < b.y + 0.05 * unit,
+      );
+    const reach = this.reaches.map((state, j) => {
+      const i = 11 + j;
+      const blocked =
+        guardingHands ||
+        !opt.upper ||
+        merged ||
+        swapped ||
+        !valid(p, i + 4, c) ||
+        !valid(p, i + 2, Math.max(0.3, c * 0.65)) ||
+        (paired && Math.abs(drop[0] - drop[1]) < 0.12);
+      const r = state.update(
+        t,
+        drop[j],
+        drop[1 - j],
+        (p[i + 4].x - p[i].x) / b.span,
+        (p[i + 4].y - p[i].y) / unit,
+        (p[i].z - p[i + 4].z) / b.span,
+        blocked,
+      );
+      if (r.extended) {
+        const extension = clamp(
+          0.96 - 0.85 * Math.max(0, drop[j] - 0.15),
+          0.68,
+          0.96,
+        );
+        raw[i + 4].z = Math.max(
+          raw[i + 4].z,
+          raw[i].z + (extension * clamp(b.arms[j] * scale, 0.52, 0.71)) / scale,
+        );
+      }
+      return r;
+    });
     const root = new V(
       clamp(
         ((((p[11].x + p[12].x) / 2 - b.x) * 0.42) / b.span) * gain,
@@ -162,7 +244,7 @@ export class Motion {
     );
     const q = raw.map((v, i) => {
       let point = v.sub(center).multiplyScalar(scale).add(root);
-      if (!valid(p, i, c) && this.prev[i] && !reset)
+      if (!valid(p, i, c) && !recovered[i - 15] && this.prev[i] && !reset)
         point = this.prev[i].clone();
       if (reset) return point;
       const alpha =
@@ -216,16 +298,18 @@ export class Motion {
       const len = clamp(b.arms[j] * scale, 0.52, 0.71);
       const target = q[i + 4].clone().sub(a).multiplyScalar(gain).add(a);
       if (!ok) {
-        const wristVisible = valid(p, i + 4, c);
+        const wristVisible = wristOK(j);
         if (!wristVisible) target.copy(a).add(new V(0.08 * s, -0.46, 0.18));
         q[i + 2] = a.clone().add(new V(0.13 * s, -0.24, -0.05));
         if (this.limbs[j] && !reset) {
-          const hold = Math.exp(
-            -Math.min(dt, Math.max(0, t - this.seen[j] - 155)) / 210,
-          );
+          const hold = (last) =>
+            Math.exp(-Math.min(dt, Math.max(0, t - last - 155)) / 210);
           if (!wristVisible)
-            target.lerp(a.clone().add(this.limbs[j].hand), hold);
-          q[i + 2].lerp(a.clone().add(this.limbs[j].elbow), hold);
+            target.lerp(
+              a.clone().add(this.limbs[j].hand),
+              hold(this.wristSeen[j]),
+            );
+          q[i + 2].lerp(a.clone().add(this.limbs[j].elbow), hold(this.seen[j]));
         }
         this.traces[j] = [];
       }
@@ -246,9 +330,13 @@ export class Motion {
         old = history[0] && t - history[0].t <= 245 ? history[0] : { rel, t };
       const d = rel.clone().sub(old.rel);
       speed.push((d.length() * 1000) / Math.max(1, t - old.t));
-      if (ok && !merged && !swapped) history.push({ rel, t });
+      if (ok && !merged && !swapped && !reach[j].extended)
+        history.push({ rel, t });
       guard.push(
-        ok && Math.abs(rel.x) < 0.34 && rel.z > 0.025
+        wristOK(j) &&
+          !reach[j].extended &&
+          Math.abs(rel.x) < 0.34 &&
+          rel.z > 0.025
           ? rel.y > 0.025
             ? "High"
             : rel.y > -0.27
@@ -256,8 +344,14 @@ export class Motion {
               : ""
           : "",
       );
-      if (
+      if (reach[j].start && t > this.cool[j]) {
+        hit = (j ? "Right " : "Left ") + "straight";
+        this.cool[j] = t + 285;
+        history.length = 0;
+      } else if (
         ok &&
+        !reach[j].extended &&
+        !recovered[j] &&
         !reset &&
         t > this.cool[j] &&
         t - old.t >= 45 &&
@@ -273,20 +367,34 @@ export class Motion {
               : -s * d.x > 0.15 && rel.z > 0.125
                 ? "hook"
                 : "";
+        if (
+          opt.upper &&
+          (((paired || guardingHands) &&
+            !(kind === "straight" && rel.z > 0.47 && d.z > 0.21)) ||
+            (kind === "straight" && drop[1 - j] < drop[j] - 0.12))
+        )
+          kind = "";
         if (kind) {
           hit = (j ? "Right " : "Left ") + kind;
-          this.cool[j] = t + 430;
+          this.cool[j] = t + (opt.upper ? 310 : 430);
           history.length = 0;
         }
       }
     }
     const guardLabel =
-      guard[0] &&
-      guard[0] === guard[1] &&
-      q[15].z - chest.z < 0.46 &&
-      q[16].z - chest.z < 0.46
-        ? guard[0] + " guard"
-        : "";
+      paired &&
+      !reach.some((r) => r.extended) &&
+      [15, 16].every((i) => q[i].z - chest.z < 0.49) &&
+      wrists.every(
+        (v) => Math.abs(v.x - (p[11].x + p[12].x) / 2) < 0.7 * b.span,
+      )
+        ? "High guard"
+        : guard[0] &&
+            guard[0] === guard[1] &&
+            q[15].z - chest.z < 0.46 &&
+            q[16].z - chest.z < 0.46
+          ? guard[0] + " guard"
+          : "";
     const defense =
       chest.y < 1.265
         ? "Duck"
@@ -315,6 +423,8 @@ export class Motion {
             ? "Tracked"
             : "Partial",
       guardLabel,
+      strike: hit,
+      recovered: recovered.map(Boolean),
       action: t < this.until ? this.action : defense,
     };
   }
