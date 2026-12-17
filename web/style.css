@@ -260,18 +260,85 @@ body.pop #feed {
   font-weight: bold;
   font-size: 14px;
 }
+#trialbox .row {
+  margin-bottom: 7px;
+}
+#trialbox #trial {
+  background: var(--mint);
+  color: #061329;
+  margin: 0;
+}
+#plan {
+  margin-top: 6px;
+  padding-top: 6px;
+}
+#plan summary {
+  margin: 0;
+}
+#instructions {
+  max-height: 190px;
+  overflow: auto;
+  padding-left: 26px;
+}
+#instructions li {
+  padding: 4px 0;
+}
 #cue {
   position: absolute;
-  top: 17%;
-  left: 6%;
-  width: 88%;
-  padding: 12px;
-  background: #061329ef;
-  color: var(--mint);
-  font: bold 17px Arial;
-  text-align: center;
-  border-radius: 7px;
+  top: 9px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(670px, calc(100% - 42px));
+  background: #061329f5;
+  padding: 12px 18px;
+  border-radius: 9px;
+  overflow: hidden;
   pointer-events: none;
+  border: 1px solid #314461;
+}
+#cue:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+section:has(#cue:not([hidden])) #tag {
+  display: none;
+}
+section:has(#cue:not([hidden])) #state {
+  top: auto;
+  bottom: 78px;
+}
+#phase,
+#countdown {
+  color: var(--mint);
+}
+#phase {
+  font: bold 14px monospace;
+  text-transform: uppercase;
+}
+#move {
+  font: bold clamp(17px, 1.65vw, 25px) Arial;
+}
+#following,
+#timeLeft {
+  color: #b0c5e0;
+  font: 14px Arial;
+}
+#countdown {
+  font: bold 34px monospace;
+  grid-column: 2;
+  grid-row: 1/3;
+  text-align: right;
+}
+#pace {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--mint);
+  transform-origin: left;
 }
 #review {
   width: 100%;

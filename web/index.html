@@ -22,7 +22,14 @@
         ><button id="bones">F2 Rig</button>
       </div>
       <div id="overlay"></div>
-      <div id="cue" hidden></div>
+      <div id="cue" hidden>
+        <div id="phase"></div>
+        <strong id="countdown"></strong>
+        <div id="move"></div>
+        <div id="following"></div>
+        <div id="timeLeft"></div>
+        <div id="pace"></div>
+      </div>
     </section>
     <aside>
       <div id="monitor">
@@ -45,11 +52,24 @@
         ><button id="cal">C &nbsp; Scan</button>
       </div>
       <div id="trialbox">
-        <button id="trial" disabled>Record 40s trial</button>After calibration ·
-        camera + boxer · local only, no audio
+        <div class="row">
+          <select id="trialMode" aria-label="Trial length">
+            <option value="guided">Full · 36 moves</option>
+            <option value="quick">Quick · 40s</option>
+          </select>
+          <button id="trial" disabled>Record 3 min trial</button>
+        </div>
+        <div>After calibration · camera + boxer · local only, no audio</div>
+        <details id="plan">
+          <summary>Preview the 36 steps</summary>
+          Use your own left and right. Start centered. Return to guard between
+          punches. Aim toward the lens from a comfortable distance and stop well
+          short of it. Skip any uncomfortable movement.
+          <ol id="instructions"></ol>
+        </details>
         <div id="report" aria-live="polite"></div>
         <video controls hidden id="review"></video
-        ><a hidden download="Shadowbox-Combos.zip" id="saveTrial"
+        ><a hidden download="Shadowbox-Full-Trial.zip" id="saveTrial"
           >Save trial ZIP</a
         >
         <button id="discard" hidden>Discard</button>

@@ -72,11 +72,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as api:
         data=json.loads(trial.read('motion.json'))
         print(data['summary'])
         assert data['summary']['lost'] and data['summary']['paired']
-        assert data['stageMs']==4000 and len(data['prompts'])==10
+        assert data['stageMs']==5000 and len(data['prompts'])==36
+        assert data['mode']=='guided' and data['stages'][0]['lost']
         assert all('guard' in r and 'dodge' in r and 'strike' in r for r in data['rows'] if r['status']!='Lost')
         assert all(len(row['q'])==33 for row in data['rows'] if row['status']!='Lost')
     page.click('#discard')
     assert page.locator('#saveTrial').is_hidden()
+    page.select_option('#trialMode','quick')
+    assert page.locator('#trial').inner_text()=='Record 40s trial'
+    page.click('#trial')
+    assert page.locator('#trialMode').is_disabled()
+    assert 'QUICK 1' in page.locator('#phase').inner_text().upper()
+    page.wait_for_timeout(800)
+    page.click('#trial')
+    page.wait_for_selector('#saveTrial')
+    assert page.locator('#saveTrial').get_attribute('download')=='Shadowbox-Combos.zip'
     page.keyboard.press('Escape')
     assert page.evaluate('document.querySelector("#camera").srcObject===null')
     assert not errors, errors

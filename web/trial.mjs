@@ -1,3 +1,9 @@
+import {
+  routine,
+  stageMs as guidedMs,
+  stageAt,
+  reviewStages,
+} from "./routine.mjs";
 // A trial never leaves the browser. Only a user-initiated download persists it.
 export const prompts = [
   "Center yourself and hold still",
@@ -11,21 +17,6 @@ export const prompts = [
   "Keep guard up and slip left, then right",
   "Fast combo, block immediately, then relax",
 ];
-const stageMs = 4000;
-const duration = prompts.length * stageMs;
-function cueAt(t) {
-  const index = Math.floor(t / stageMs);
-  return (
-    index +
-    1 +
-    "/" +
-    prompts.length +
-    " · " +
-    Math.ceil((stageMs - (t % stageMs)) / 1000) +
-    "s · " +
-    prompts[index]
-  );
-}
 const $ = (id) => document.getElementById(id);
 export function compare(p, q, aspect, confidence) {
   // Align at shoulder center and normalize each image by its own shoulder span.
@@ -127,14 +118,27 @@ export function trialController() {
     save = $("saveTrial"),
     cue = $("cue"),
     review = $("review");
+  const mode = $("trialMode");
+  const guided = () => mode.value === "guided";
+  const guide = $("instructions");
+  for (const [name, text] of routine) {
+    const li = document.createElement("li");
+    li.textContent = name + " · " + text;
+    guide.append(li);
+  }
+  mode.onchange = update;
   let active = null,
     finishing = false,
     ready = false;
   function update() {
+    mode.disabled = !!active || finishing;
+    $("plan").hidden = !guided();
     button.disabled = finishing || (!ready && !active);
     button.textContent = active
       ? "Finish early"
-      : "Record " + duration / 1000 + "s trial";
+      : guided()
+        ? "Record 3 min trial"
+        : "Record 40s trial";
   }
   function clear() {
     for (const [el, prop] of [
@@ -149,9 +153,34 @@ export function trialController() {
     report.textContent = "";
   }
   $("discard").onclick = clear;
+  function display(t) {
+    const { steps, stageMs, duration } = active;
+    const { stage, seconds, fraction } = stageAt(t, stageMs, steps.length);
+    $("phase").textContent =
+      "● REC   " +
+      (stage + 1) +
+      " / " +
+      steps.length +
+      "   ·   " +
+      steps[stage][0];
+    $("move").textContent = steps[stage][1];
+    $("countdown").textContent = seconds + "s";
+    $("following").textContent =
+      stage + 1 < steps.length
+        ? "Next · " + steps[stage + 1][0]
+        : "Last step · review follows";
+    $("pace").style.transform = "scaleX(" + fraction + ")";
+    const left = Math.ceil((duration - t) / 1000);
+    $("timeLeft").textContent =
+      Math.floor(left / 60) +
+      ":" +
+      String(left % 60).padStart(2, "0") +
+      " left";
+  }
   function finish() {
     if (!active) return;
     const a = active;
+    a.elapsed = Math.min(a.duration, Math.round(performance.now() - a.start));
     active = null;
     finishing = true;
     clearInterval(a.timer);
@@ -164,6 +193,13 @@ export function trialController() {
     if (active) return finish();
     if (!ready || finishing) return;
     clear();
+    const full = guided();
+    const steps = full
+      ? routine
+      : prompts.map((text, i) => ["Quick " + (i + 1), text]);
+    const stageMs = full ? guidedMs : 4000;
+    const duration = stageMs * steps.length;
+    save.download = full ? "Shadowbox-Full-Trial.zip" : "Shadowbox-Combos.zip";
     const canvas = document.createElement("canvas");
     canvas.width = 1280;
     canvas.height = 480;
@@ -172,7 +208,7 @@ export function trialController() {
     ctx.fillRect(0, 0, 1280, 480);
     const chunks = [],
       rows = [];
-    let stream, rec;
+    let stream, rec, session;
     try {
       stream = canvas.captureStream(30);
       rec = new MediaRecorder(stream, {
@@ -191,8 +227,21 @@ export function trialController() {
           }
           const video = new Blob(chunks, { type: "video/webm" });
           const summary = summarize(rows);
+          const stages = full ? reviewStages(rows, session.elapsed) : undefined;
           const json = JSON.stringify(
-            { version: 2, stageMs, settings, profile, prompts, summary, rows },
+            {
+              version: 3,
+              mode: full ? "guided" : "quick",
+              duration,
+              elapsed: session.elapsed,
+              stageMs,
+              settings,
+              profile,
+              prompts: steps.map((s) => s[1]),
+              stages,
+              summary,
+              rows,
+            },
             (_, v) =>
               typeof v === "number" ? Math.round(v * 100000) / 100000 : v,
           );
@@ -221,6 +270,20 @@ export function trialController() {
                 (worst / 1000).toFixed(1) +
                 " s.") +
             " This comparison uses estimated landmarks.";
+          if (full) {
+            const flagged = stages.filter((s) => s.flags.length);
+            report.textContent +=
+              " " +
+              stages.filter((s) => s.complete).length +
+              " of " +
+              steps.length +
+              " steps completed." +
+              (flagged.length
+                ? " Review steps " +
+                  flagged.map((s) => s.stage + 1).join(", ") +
+                  ". Flags compare detections with prompts."
+                : "");
+          }
         } catch (e) {
           report.textContent = "Could not build trial ZIP. " + e.message;
         } finally {
@@ -236,7 +299,10 @@ export function trialController() {
       return;
     }
     const start = performance.now();
-    active = {
+    session = active = {
+      steps,
+      duration,
+      stageMs,
       start,
       ctx,
       rows,
@@ -247,19 +313,20 @@ export function trialController() {
           finish();
           return;
         }
-        cue.textContent = "● REC  " + cueAt(t);
+        display(t);
       }, 100),
     };
     cue.hidden = false;
-    cue.textContent = "● REC  " + cueAt(0);
+    display(0);
     report.textContent = "Recording camera and boxer locally · no audio";
     update();
   }
   function pair(packet, pose, input, ring, ms, opt) {
     if (!active || packet.t < active.start || packet.t !== input.time) return;
-    const { start, ctx, rows } = active,
+    const { start, ctx, rows, stageMs, steps, duration } = active,
       t = Math.round(packet.t - start);
-    const stage = Math.min(prompts.length - 1, Math.floor(t / stageMs));
+    if (t >= duration) return;
+    const { stage, seconds } = stageAt(t, stageMs, steps.length);
     const status = pose?.tracking ?? "Lost";
     const gap = compare(packet.p, pose?.q, opt.aspect, opt.conf);
     rows.push({
@@ -306,20 +373,39 @@ export function trialController() {
     fit(ring, 640, ring.style.transform === "scaleX(-1)");
     ctx.font = "bold 21px monospace";
     ctx.fillStyle = "#52f4cf";
-    ctx.fillText("CAMERA   /   " + (t / 1000).toFixed(2) + " s", 22, 32);
+    ctx.fillText(
+      "CAMERA   /   " + (t / 1000).toFixed(2) + " s   ·   " + steps[stage][0],
+      22,
+      32,
+      610,
+    );
     ctx.fillText(
       "BOXER   /   " + status + "   " + Math.round(ms) + " ms",
       660,
       32,
     );
     ctx.fillStyle = "white";
-    ctx.fillText(prompts[stage], 22, 464);
+    ctx.font = "bold 19px Arial";
+    ctx.fillText(
+      stage +
+        1 +
+        "/" +
+        steps.length +
+        "   " +
+        seconds +
+        "s   " +
+        steps[stage][1],
+      22,
+      464,
+      610,
+    );
     const label =
       pose?.dodge && pose.guardLabel && !pose.strike
         ? pose.dodge + " + " + pose.guardLabel
         : pose?.action;
     ctx.fillText(label ?? "No pose", 660, 464);
   }
+  update();
   return {
     pair,
     finish,

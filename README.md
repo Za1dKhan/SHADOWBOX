@@ -44,9 +44,13 @@ In web/tracking.mjs, the wrist assignment compares predicted paths and elbow dis
 
 In Seated mode a rapid elbow lift on one side helps detect a jab when depth is unreliable. A fresh, unambiguous hand detection can keep a glove raised when the pose model loses a wrist against clothing. Recovered hands alone cannot score a strike. The left glove is turquoise and the right glove is blue. Trial video shows the current action, and motion.json records individual strike events and which wrists were recovered.
 
-## Record a 40-second comparison
+## Record a guided motion trial
 
-After camera calibration click **Record 40s trial**. Use a plain background and keep other people out of view. The trial switches to mirror view. Follow the ten prompts for four seconds each. Stay in the tab and keep the view and settings fixed. Finish early or pause to stop. Review the local side-by-side clip and click **Save trial ZIP** or **Discard**. Discard clears the in-memory review only. A new trial replaces the previous unsaved review.
+After calibration, select **Full · 36 moves** and click **Record 3 min trial**. You can preview the script before starting. Use your own left and right. Stay centered for the first five seconds, then follow the countdown and next-move preview. Aim toward the lens while staying well clear of the camera. Skip any uncomfortable step. Keep the camera, settings and tab fixed. The trial switches to mirror view.
+
+The full trial includes solo arm motion, straight punches, doubles, hooks, uppercuts, feints, guards, overlapping wrists, exits from the frame, turns, slips, ducks, rolls, combinations and a freestyle interval. The **Quick · 40s** option keeps the original ten prompts.
+
+Click **Finish early** or pause to stop. Review the side-by-side video and click **Save trial ZIP**. Discard clears the in-memory review only. A new trial replaces the previous unsaved review. The full recording saves as **Shadowbox-Full-Trial.zip**. Its motion.json includes a zero-based stages list with requested punch sides, actual detection times, guard and dodge frames, and tracking gaps. The prompts never affect the motion detector. A flagged step needs visual review because a person may skip a movement or finish it during the next step.
 
 The ZIP contains comparison.webm (your face, camera surroundings and the rendered boxer, no audio) and motion.json (timestamped detector landmarks, settings, calibration measurements, rig coordinates and diagnostics). Share the ZIP privately only if comfortable. Keep trial files out of Git. You can share just motion.json for landmark analysis without images, but it cannot show what the detector missed.
 
