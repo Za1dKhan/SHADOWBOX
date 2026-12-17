@@ -272,6 +272,7 @@ export function trialController() {
       action: pose?.action,
       strike: pose?.strike,
       guard: pose?.guardLabel,
+      covered: pose?.covered,
       dodge: pose?.dodge,
       recovered: pose?.recovered,
       estimated: pose?.estimated,

@@ -316,3 +316,88 @@ export class EdgeMotion {
     return { point: point.clampLength(0, length), drive };
   }
 }
+
+// When fists meet, the pose model can drop either wrist far below the
+// image even though both sets of knuckles remain visible. Track the pair
+// relative to the chest, with a bounded grace period for mutual occlusion.
+export class GuardPair {
+  update(t, p, h, age, span, aspect, confidence) {
+    const cx = (p[11].x + p[12].x) / 2,
+      cy = (p[11].y + p[12].y) / 2;
+    const unit = span * aspect;
+    const pair =
+      h?.length === 2 && Math.abs(age) <= 165 && h.every((a) => a[9])
+        ? h
+            .map((a) => ({ x: a[0].x, y: a[0].y, knuckle: a[9] }))
+            .sort((a, b) => b.x - a.x)
+        : [];
+    const sep = pair.length ? (pair[0].x - pair[1].x) / span : 0;
+    const raised =
+      sep > 0.13 &&
+      sep < 0.96 &&
+      Math.abs(pair[0].y - pair[1].y) < 0.26 * unit &&
+      pair.every(
+        (a) =>
+          Math.abs(a.x - cx) < (this.active ? 0.92 : 0.68) * span &&
+          a.y < cy + 0.045 * unit &&
+          a.y - a.knuckle.y > 0.11 * unit &&
+          Math.abs(a.knuckle.y - p[0].y) < (this.active ? 0.53 : 0.415) * unit,
+      );
+    const crossed =
+      p[15].visibility >= confidence &&
+      p[16].visibility >= confidence &&
+      p[16].x - p[15].x > 0.12 * span;
+    const departing =
+      crossed ||
+      [0, 1].some((j) => {
+        const w = p[15 + j],
+          e = p[13 + j],
+          s = p[11 + j];
+        return (
+          w.visibility >= confidence &&
+          w.y >= 0 &&
+          w.y <= 1 &&
+          (Math.abs(w.x - cx) > 0.68 * span ||
+            (w.y > cy + 0.18 * unit && e.y < 1) ||
+            (e.y - s.y < 0.22 * unit &&
+              p[14 - j].y - p[12 - j].y > 0.39 * unit &&
+              w.y > p[0].y + 0.04 * unit))
+        );
+      });
+    const solo =
+      h?.length === 1 &&
+      Math.abs(age) < 165 &&
+      h[0][9] &&
+      Math.abs(h[0][9].y - p[0].y) < 0.43 * unit &&
+      h[0][0].y - h[0][9].y > 0.11 * unit;
+    if (
+      departing ||
+      (pair.length && !raised) ||
+      (raised ? t - age : t) - this.seen > (solo ? 440 : 300)
+    ) {
+      this.points = null;
+      this.active = false;
+    }
+    this.raised = raised && !departing;
+    if (this.raised) {
+      const next = pair.map(
+        (a, j) =>
+          new V(0.42 * ((a.x - cx) / span), (0.42 * (cy - a.y)) / unit, 0.27),
+      );
+      if (!this.points) {
+        this.start = t - age;
+        this.points = next;
+      } else if (Math.abs(this.seen - (t - age)) > 8) {
+        const dt = Math.max(0, t - age - this.seen);
+        next.forEach((v, j) => {
+          const d = this.points[j].distanceTo(v);
+          if (d > 0.006)
+            this.points[j].lerp(v, 1 - Math.exp(-dt / (d > 0.055 ? 55 : 140)));
+        });
+        if (t - age - this.start >= 85) this.active = true;
+      }
+      this.seen = t - age;
+    }
+    return this.active ? this.points : null;
+  }
+}

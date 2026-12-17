@@ -235,3 +235,72 @@ test("A fast visible wrist follows measured travel within one frame at 60 FPS", 
   assert.ok(Math.abs(a.q[15].z - 0.316) < 0.005);
   assert.ok(Math.abs(a.gloveSpeed[0] - 4.86) < 0.3);
 });
+
+function coverFrame(t) {
+  const d = frame(t);
+  d.handAge = 0;
+  d.h = [1, -1].map((sign) => {
+    const x = base.x + sign * base.span * 0.16;
+    return Array.from({ length: 21 }, (_, i) => ({
+      x,
+      y: base.head + (i === 0 ? 0.033 : 0),
+    }));
+  });
+  return d;
+}
+test("Independent knuckles stabilize a tight guard across wrist dropouts and swapped hand order", () => {
+  const run = stream();
+  run(coverFrame(0));
+  const start = run(coverFrame(110));
+  assert.equal(start.covered, true);
+  for (let i = 1; i <= 10; i++) {
+    const d = coverFrame(110 + 60 * i);
+    if (i % 2) d.h.reverse();
+    d.p[15 + (i % 2)].y = 1.4;
+    d.w[16 - (i % 2)].z = -0.68;
+    const a = run(d);
+    assert.equal(a.strike, "");
+    assert.equal(a.guardLabel, "High guard");
+    for (const k of [13, 14, 15, 16])
+      assert.ok(a.q[k].distanceTo(start.q[k]) < 0.002);
+    assert.ok(a.q[15].distanceTo(a.q[16]) >= 0.179);
+  }
+});
+test("Mutual occlusion is bounded and repeated hand packets cannot start a hold", () => {
+  const run = stream();
+  run(coverFrame(0));
+  const stale = coverFrame(120);
+  stale.handAge = 120;
+  assert.equal(run(stale).covered, false);
+  assert.equal(run(coverFrame(170)).covered, true);
+  for (const t of [250, 360, 510]) {
+    const d = frame(t);
+    d.p[15].y = d.p[16].y = 1.3;
+    assert.equal(run(d).covered, t < 500);
+  }
+});
+test("A block releases when the gloves lower or a jab starts", () => {
+  for (const jab of [true, false]) {
+    const run = stream();
+    run(coverFrame(0));
+    assert.equal(run(coverFrame(120)).covered, true);
+    const d = frame(185);
+    if (jab) {
+      d.p[13].y = d.p[11].y + 0.02;
+      d.w[15].z = -0.55;
+    } else d.p[15].y = d.p[16].y = base.y + 0.14;
+    const a = run(d);
+    assert.equal(a.covered, false);
+    assert.equal(a.strike, jab ? "Left straight" : "");
+  }
+});
+test("A deep lateral slip retains its side while the head drops", () => {
+  const run = stream();
+  run(frame(0));
+  const d = frame(75);
+  d.p.forEach((v) => {
+    v.x += base.span * 0.58;
+    v.y += base.span * options.aspect * 0.33;
+  });
+  assert.equal(run(d).dodge, "Left dodge");
+});

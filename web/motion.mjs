@@ -7,6 +7,7 @@ import {
   recoverWrists,
   SeatedReach,
   EdgeMotion,
+  GuardPair,
 } from "./tracking.mjs";
 import { Vector3 as V } from "./vendor/three.mjs";
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -151,6 +152,7 @@ export class Motion {
     );
     if (reset) {
       this.fired = [-Infinity, -Infinity];
+      this.pair = new GuardPair();
       this.edge = [new EdgeMotion(), new EdgeMotion()];
       this.lostAt = [-Infinity, -Infinity];
       this.cool = [-Infinity, -Infinity];
@@ -166,6 +168,11 @@ export class Motion {
     // Verify two distinct hands beside the face across independent hand frames.
     // A single stale hand packet must never override a fast reach.
     const unit = b.span * opt.aspect;
+    const anchors =
+      opt.upper && valid(p, 0, c)
+        ? this.pair.update(t, p, h, handAge, b.span, opt.aspect, c)
+        : null;
+    let covered = !!anchors;
     const palms =
       opt.upper && valid(p, 0, c) && h?.length === 2 && Math.abs(handAge) < 150
         ? h.map((hand) => hand[0]).sort((a, b) => b.x - a.x)
@@ -276,6 +283,7 @@ export class Motion {
       const i = 11 + j;
 
       const blocked =
+        (covered && this.pair.raised) ||
         (guardingHands && Math.abs(handAge) < 45) ||
         !opt.upper ||
         merged ||
@@ -300,6 +308,19 @@ export class Motion {
         blocked,
         p[i].y > 0.76 && p[i + 2].y > 0.88 && !restingGuard,
       );
+      if (
+        r.start &&
+        covered &&
+        nearCheeks &&
+        wrists.every((v, k) => v.y < p[11 + k].y - 0.28 * unit)
+      ) {
+        r.start = r.extended = false;
+        state.active = false;
+      }
+      if (r.start && covered) {
+        covered = false;
+        this.pair = new GuardPair();
+      }
       if (r.extended) {
         const extension = clamp(
           0.96 - 0.85 * Math.max(0, drop[j] - 0.15),
@@ -435,7 +456,8 @@ export class Motion {
         drop[j],
         drop[1 - j],
         len,
-        !opt.upper ||
+        covered ||
+          !opt.upper ||
           merged ||
           swapped ||
           recovered[j] ||
@@ -463,6 +485,18 @@ export class Motion {
         }
         this.traces[j] = [];
       }
+      if (covered) {
+        // Keep a small separation so the glove shells meet without clipping.
+        const offset = anchors[j].clone();
+        const gap = anchors[0].x - anchors[1].x;
+        offset.x += s * Math.max(0, 0.18 - gap) * 0.5;
+        target.copy(chest).add(offset);
+        q[i + 2] = chest.clone().add(new V(offset.x + 0.06 * s, -0.22, 0.14));
+        this.wristSeen[j] = t;
+        this.seen[j] = t;
+        this.traces[j] = [];
+        estimated[j] = true;
+      }
       [q[i + 2], q[i + 4]] = ik(a, q[i + 2], target, len * 0.52, len * 0.48);
       const e = q[i + 2],
         hand = q[i + 4];
@@ -476,7 +510,7 @@ export class Motion {
         ),
       );
       const history = this.traces[j];
-      if (reset || merged || swapped || closing) history.length = 0;
+      if (reset || merged || swapped || closing || covered) history.length = 0;
       while (history.length && history[0].t < t - 185 && history.length > 1)
         history.shift();
       const rel = hand.clone().sub(chest);
@@ -506,7 +540,7 @@ export class Motion {
         history[0] && t - history[0].t <= 245 ? history[0] : { rel, t };
       const d = rel.clone().sub(old.rel);
       speed.push((d.length() * 1000) / Math.max(1, t - old.t));
-      if (ok && !merged && !swapped && !reach[j].extended)
+      if (!covered && ok && !merged && !swapped && !reach[j].extended)
         history.push({ rel, t });
       guard.push(
         wristOK(j) &&
@@ -554,6 +588,27 @@ export class Motion {
         )
           kind = "";
       }
+      // A glove rising as it retracts or reappears after a dropout is
+      // not sufficient evidence of an uppercut.
+      if (
+        opt.upper &&
+        kind === "uppercut" &&
+        (d.z < -0.065 || (t - this.lostAt[j] < 300 && d.z < 0.075))
+      )
+        kind = "";
+      // A simultaneous two-arm lift into a high cover is not a jab.
+      if (
+        covered ||
+        (opt.upper &&
+          this.pair.raised &&
+          this.guard === "High guard" &&
+          drop.every((x) => x > 0.32)) ||
+        (opt.upper &&
+          nearCheeks &&
+          wrists.every((v) => v.y < p[0].y + 0.05 * unit) &&
+          wrists.every((v, j) => v.y < p[11 + j].y - 0.28 * unit))
+      )
+        kind = "";
       // Suppress a one-frame opposite-arm echo and a lost glove
       // reappearing on the same stroke without a measured return.
       if (
@@ -605,7 +660,10 @@ export class Motion {
     const extended =
       reach.some((r) => r.extended) ||
       [15, 16].some((i) => q[i].z - chest.z > depthLimit);
-    if (hit || extended) this.guard = "";
+    if (covered) {
+      this.guard = "High guard";
+      this.guardTime = t;
+    } else if (hit || extended) this.guard = "";
     else if (observedGuard) {
       this.guard = observedGuard;
       this.guardTime = t;
@@ -631,7 +689,14 @@ export class Motion {
     const lateral =
       (!faceOK || Math.abs(hx) > 0.15 || Math.abs(sx - hx) < 0.18) &&
       Math.abs(side) > threshold * (this.dodge === direction ? 0.7 : 1);
-    this.dodge = duck ? "Duck" : lateral ? direction : "";
+    this.dodge =
+      lateral && Math.abs(side) > 0.45
+        ? direction
+        : duck
+          ? "Duck"
+          : lateral
+            ? direction
+            : "";
     const defense = this.dodge || guardLabel || "Neutral";
     if (reset) this.until = 0;
     if (hit) {
@@ -658,6 +723,7 @@ export class Motion {
             ? "Tracked"
             : "Partial",
       guardLabel,
+      covered,
       strike: hit,
       estimated,
       gloveSpeed,
