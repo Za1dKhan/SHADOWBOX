@@ -209,3 +209,37 @@ test("No pose and no guard only bridge a short interval", () => {
   assert.equal(run({ t: 100, cue: quiet }).tracking, "Estimated");
   assert.equal(run({ t: 180, cue: quiet }), null);
 });
+
+test("Fast same-hand double needs a measured return, on either side", () => {
+  for (const x of [0.35, 0.65]) {
+    for (const retract of [false, true]) {
+      const run = stream();
+      run(frame(0));
+      assert.ok(run(burst(60, x)).strike);
+      const r = frame(180);
+      if (retract) r.cue = { ...quiet, before: 610, detail: 940, front: 0.14 };
+      run(r);
+      assert.equal(Boolean(run(burst(290, x)).strike), retract);
+    }
+  }
+});
+test("Moderate lens approach requires elbow drive and support", () => {
+  for (const drive of [true, false]) {
+    const run = stream();
+    const start = frame(0);
+    start.cue = { ...quiet, front: 0.22, axis: 0.64 };
+    run(start);
+    const f = frame(70);
+    f.h = [hand(0.37, 0.8)];
+    if (drive) f.p[13].y -= 0.13;
+    f.cue = {
+      ...quiet,
+      axis: 0.63,
+      front: 0.54,
+      height: 0.68,
+      score: 0.62,
+      detail: 825,
+    };
+    assert.equal(run(f).strike, drive ? "Left straight" : "");
+  }
+});

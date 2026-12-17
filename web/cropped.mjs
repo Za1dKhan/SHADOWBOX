@@ -1,3 +1,4 @@
+import { retreating } from "./approach.mjs";
 // When neutral elbows are below the image, world-depth spikes are unreliable.
 // Use optical expansion, measured palm size and short wrist trajectories instead.
 export class Cropped {
@@ -264,7 +265,35 @@ export class Cropped {
         !bothLow);
     const advancing =
       front > 0.57 && score > 0.86 && support && height > b.head && loss < -130;
+    // A punch aimed along the viewing axis may barely move the wrist
+    // sideways. Require an advancing elbow and a growing patch on that side.
+    const previous = recent.at(-1);
+    const driving =
+      previous &&
+      !missing &&
+      t - previous.t <= 140 &&
+      previous.elbows[side] - p[13 + side].y > 0.09 * u &&
+      previous.elbows[1 - side] - p[14 - side].y < 0.065 * u &&
+      Math.abs(axis - b.x) < 0.57 * b.span &&
+      height > b.head - 0.14 * u &&
+      score > 0.38 &&
+      front > previous.front + 0.11 &&
+      support &&
+      !tight &&
+      !open &&
+      !crossing &&
+      !duck;
+    const axial =
+      driving &&
+      !low &&
+      front > 0.47 &&
+      score > 0.55 &&
+      loss > 90 &&
+      Math.abs(previous.axis - axis) < 0.24 * b.span &&
+      previous.front > 0.12 &&
+      !upper;
     const burst =
+      axial ||
       (front > 0.69 &&
         score > 0.64 &&
         height > 0.28 &&
@@ -425,8 +454,32 @@ export class Cropped {
         front < 0.9);
     const reset = recent.some((r) => r.t > this.last && r.front < 0.33);
     const repeat = side === this.lastSide;
-    const cooldown =
-      this.kind === "hook"
+    const elapsed = t - this.last;
+    if (
+      this.kind === "straight" &&
+      !held[this.lastSide] &&
+      retreating(cue, this.reference, elapsed)
+    ) {
+      this.until = Math.min(this.until, t);
+      this.retracted = true;
+    }
+    // Require a distinct incoming pulse after the return, not just another
+    // frame from a single blurred fist. Keep guard and overlap exclusions.
+    const second =
+      repeat &&
+      this.kind === "straight" &&
+      this.retracted &&
+      elapsed < 530 &&
+      front > 0.8 &&
+      score > 0.72 &&
+      loss > 115 &&
+      height > 0.42 &&
+      !tight &&
+      !motionless;
+
+    const cooldown = second
+      ? 210
+      : this.kind === "hook"
         ? repeat
           ? 710 * cadence
           : 420
@@ -450,6 +503,8 @@ export class Cropped {
       recent.some((r) => r.front > 0.92 && Math.abs(r.axis - axis) < 0.17);
     if (!missing && reach >= 0 && t - this.last > 650) {
       event = reach;
+      this.retracted = false;
+      this.reference = before;
       this.last = t;
       this.lastSide = reach;
       this.kind = "straight";
@@ -475,6 +530,8 @@ export class Cropped {
       this.low = low && !burst;
       this.last = t;
       this.lastSide = side;
+      this.reference = before;
+      this.retracted = false;
       this.until = t + (this.kind === "straight" ? 155 : 270);
     }
     if (
@@ -517,10 +574,25 @@ export class Cropped {
         return { x: predict("x"), y: predict("y") };
       return null;
     });
+    // Continue a slower extension only while the same area still obscures
+    // detail. Never re-open an expired extension from a later frame.
+    if (
+      event < 0 &&
+      this.kind === "straight" &&
+      t < this.until &&
+      elapsed < 300 &&
+      !this.retracted &&
+      front > 0.65 &&
+      loss > 95 &&
+      side === this.lastSide &&
+      !tight
+    )
+      this.until = Math.max(this.until, t + 70);
     const active = t < this.until ? this.lastSide : -1;
     if (active >= 0 || held.some(Boolean)) guard = "";
     this.history.push({
       t,
+      elbows: [p[13].y, p[14].y],
       axis,
       w,
       palms,
@@ -538,6 +610,7 @@ export class Cropped {
       ),
     });
     return {
+      lead: driving && !deflect && elapsed > 250 && !motionless ? side : -1,
       event,
       active,
       border,

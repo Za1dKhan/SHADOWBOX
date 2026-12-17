@@ -103,6 +103,19 @@ export class Approach {
   }
 }
 
+// A retreat restores background texture as the forward motion dies away.
+// Compare with the pre-punch reference so exposure noise alone cannot rearm.
+export function retreating(cue, reference, elapsed) {
+  return (
+    elapsed >= 85 &&
+    elapsed < 460 &&
+    reference > 0 &&
+    cue?.front < 0.5 &&
+    cue.detail >= reference * 0.86 &&
+    cue.detail - cue.before > Math.max(85, reference * 0.07)
+  );
+}
+
 // A fast fist can obscure its own wrist. Use recent guard history and
 // the remaining hand to disambiguate a central blur. No pixels are saved.
 export class LensJab {
@@ -140,7 +153,7 @@ export class LensJab {
     for (let j = 0; j < 2; j++) {
       const v = p[15 + j];
       if (
-        t - age - this.last[j] > 135 &&
+        t - age - this.last[j] > 105 &&
         Math.abs(age) < 125 &&
         cue?.score < 0.4 &&
         v.visibility >= c &&
@@ -176,6 +189,8 @@ export class LensJab {
     ) {
       this.active[prev] = Math.max(this.active[prev], t + 78);
     }
+    if (retreating(cue, this.reference, since))
+      this.active[prev] = Math.min(t, this.active[prev]);
     if (
       since > 165 &&
       cue?.detail > cue?.before + 190 &&
@@ -289,7 +304,7 @@ export class LensJab {
     const rearmed =
       this.returned[j] &&
       optical &&
-      t - this.last[j] >= 270 &&
+      t - this.last[j] >= (strong && cue.front > 0.92 ? 215 : 270) &&
       fired[j] === this.last[j];
     if (
       (approach &&

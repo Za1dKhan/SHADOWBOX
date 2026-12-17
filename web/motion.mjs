@@ -786,6 +786,13 @@ export class Motion {
           const x = clamp(((p[15 + j].x - b.x) * 0.42) / b.span, -0.44, 0.44);
           const y = clamp(((b.y - p[15 + j].y) * 0.42) / unit, 0.04, 0.42);
           offset = new V(hook ? x : s * 0.1, y, 0.38);
+        } else if (view.lead === j && view.active < 0) {
+          // Partial reach only. A visual lead never emits a strike.
+          offset = new V(
+            s * 0.15,
+            0.075,
+            len * clamp(0.44 + 0.28 * cue.score, 0.5, 0.68),
+          );
         } else if (view.crossing) {
           offset = new V(-s * 0.12, 0.275, j ? 0.33 : 0.245);
         } else if (view.border[j] && !view.tight && !low && !missing) {
@@ -799,7 +806,11 @@ export class Motion {
           high ||
           low ||
           single ||
-          (view.active >= 0 && !moving && sidePalm)
+          (view.elapsed < 270 &&
+            !moving &&
+            sidePalm &&
+            sidePalm.width < 0.3 &&
+            this.crop.lastSide !== j)
         ) {
           const joined =
             high &&
