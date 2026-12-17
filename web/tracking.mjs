@@ -370,10 +370,49 @@ export class GuardPair {
       h[0][9] &&
       Math.abs(h[0][9].y - p[0].y) < 0.43 * unit &&
       h[0][0].y - h[0][9].y > 0.11 * unit;
+    // During a slip the near fist can hide the far one. Keep a
+    // previously confirmed tight block only while one fist stays raised.
+    const slipping =
+      solo &&
+      this.active &&
+      this.points[0].x - this.points[1].x < 0.25 &&
+      Math.abs(p[0].x - cx) > 0.13 * span &&
+      Math.abs(h[0][0].x - cx) < 0.6 * span;
+    // Slipping behind both gloves may leave just one set of knuckles
+    // and the adjacent wrist. Require continued evidence for both sides.
+    const adjacent =
+      solo &&
+      this.lastTight != null &&
+      t - this.lastTight < 2350 &&
+      [0, 1].some((j) => {
+        const w = p[15 + j],
+          hidden = p[16 - j],
+          palm = h[0][0];
+        return (
+          hidden.y > 1 &&
+          w.visibility >= confidence &&
+          w.y < cy &&
+          w.y > p[0].y - 0.3 * unit &&
+          Math.abs(w.y - palm.y) < 0.23 * unit &&
+          (w.x - palm.x) * (j ? -1 : 1) > 0.14 * span &&
+          Math.abs(w.x - palm.x) < 0.46 * span &&
+          Math.abs(w.x - cx) < 0.55 * span &&
+          Math.abs(palm.x - cx) < 0.55 * span
+        );
+      });
+    if (adjacent && !departing) {
+      const x =
+        (0.42 * ((p[15].y > 1 ? p[16] : p[15]).x + h[0][0].x - 2 * cx)) /
+        (2 * span);
+      const y = (0.42 * (cy - h[0][0].y)) / unit;
+      this.points = [new V(x + 0.09, y, 0.27), new V(x - 0.09, y, 0.27)];
+      this.active = true;
+      this.seen = t - age;
+    }
     if (
       departing ||
       (pair.length && !raised) ||
-      (raised ? t - age : t) - this.seen > (solo ? 440 : 300)
+      (raised ? t - age : t) - this.seen > (slipping ? 880 : solo ? 440 : 300)
     ) {
       this.points = null;
       this.active = false;
@@ -397,6 +436,7 @@ export class GuardPair {
         if (t - age - this.start >= 85) this.active = true;
       }
       this.seen = t - age;
+      if (this.active && sep < 0.6) this.lastTight = t - age;
     }
     return this.active ? this.points : null;
   }

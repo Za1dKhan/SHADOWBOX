@@ -1,5 +1,5 @@
 // Classic worker so the Tasks WASM loader can call importScripts.
-let pose, hands;
+let pose, hands, approach, thumbnail;
 onmessage = async ({ data }) => {
   try {
     if (data.init) {
@@ -26,6 +26,14 @@ onmessage = async ({ data }) => {
           ...options("hand_landmarker"),
           numHands: 2,
         });
+      if (pose && typeof OffscreenCanvas !== "undefined") {
+        const { Approach } = await import("./approach.mjs");
+        approach = new Approach();
+        thumbnail = new OffscreenCanvas(96, 54).getContext("2d", {
+          willReadFrequently: true,
+        });
+        if (thumbnail) thumbnail.imageSmoothingQuality = "high";
+      }
       postMessage({ ready: true });
       return;
     }
@@ -37,7 +45,16 @@ onmessage = async ({ data }) => {
       }
       const p = pose.detectForVideo(frame, t);
 
-      postMessage({ p: p.landmarks[0], w: p.worldLandmarks[0], t, box });
+      let cue;
+      if (thumbnail && box) {
+        thumbnail.drawImage(frame, 0, 0, 96, 54);
+        cue = approach.sample(
+          thumbnail.getImageData(0, 0, 96, 54).data,
+          t,
+          box,
+        );
+      }
+      postMessage({ cue, p: p.landmarks[0], w: p.worldLandmarks[0], t, box });
     } finally {
       frame.close();
     }

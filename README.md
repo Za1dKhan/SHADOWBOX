@@ -24,9 +24,13 @@ An offline, single-person webcam prototype. This milestone ends at retargeting a
 
 Sit centered and still for the first second when opening a saved seated profile or starting a trial. SHADOWBOX refreshes neutral head and shoulder positions in memory while preserving calibrated reach. Press **C** for a full calibration if the camera distance changes. The tracker combines head and shoulder travel for slips and ducks. Changing avatar gain leaves the camera thresholds unchanged.
 
-Each arm can register a follow-up sooner after a visible return toward guard. Faster head, shoulder and glove motion receives less smoothing at the default setting. In seated mode with Hands enabled, consecutive knuckle detections stabilize both gloves relative to the chest. A confirmed cover can bridge a gap of up to 300 ms, or 440 ms with one raised hand still visible. Other guards use a 90 ms grace period. The covered field in motion.json marks frames using this stabilization. The trial records guard and dodge separately so you can review both during a guarded slip.
+Each arm can register a follow-up sooner after a visible return toward guard. Faster head, shoulder and glove motion receives less smoothing at the default setting. In seated mode with Hands enabled, consecutive knuckle detections stabilize both gloves relative to the chest. A confirmed cover can bridge a gap of up to 300 ms, or 440 ms with one raised hand still visible. During a slip the tracker can bridge up to 880 ms and can rebuild the guard from a raised fist and a nearby visible wrist. Other guards use a 90 ms grace period. The covered field in motion.json marks frames using this stabilization. The trial records guard and dodge separately so you can review both during a guarded slip.
 
 In seated mode a wrist that exits the camera image can continue for up to 150 ms from its last measured path and the visible elbow. A missing wrist alone cannot score a punch. The dashboard marks inferred motion with **est.** and the trial saves per-arm **estimated** flags and **gloveSpeed** in left/right order. Speed is shoulder-relative avatar units per second between tracking frames. Camera exposure, inference latency and missing frames limit timing accuracy.
+
+### Straight punches toward the lens
+
+In Seated mode a short, local history of 96×54 camera thumbnails helps detect a fist obscuring the wrist. The tracker checks for a rapidly changing smooth area, recent glove position, torso motion and which hand remains visible. When those signals agree, it estimates forward extension for up to 180 ms. The trial log includes the image change cue and closeSide (0 for left, 1 for right and -1 for no new close-up jab). Thumbnail history is discarded as capture proceeds. This estimate cannot measure true depth or guarantee detection during motion blur.
 
 ## Seated tracking update
 

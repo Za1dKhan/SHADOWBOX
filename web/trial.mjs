@@ -271,6 +271,8 @@ export function trialController() {
       gap,
       action: pose?.action,
       strike: pose?.strike,
+      cue: packet.cue,
+      closeSide: pose?.closeSide,
       guard: pose?.guardLabel,
       covered: pose?.covered,
       dodge: pose?.dodge,

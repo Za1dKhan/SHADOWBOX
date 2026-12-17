@@ -1,3 +1,4 @@
+import { LensJab } from "./approach.mjs";
 import {
   alignLateral,
   depthFit,
@@ -136,7 +137,7 @@ export class Motion {
     this.traces = [[], []];
     this.until = 0;
   }
-  update({ p, w, t, h, handAge }, b, opt) {
+  update({ p, w, t, h, handAge, cue }, b, opt) {
     const c = opt.conf;
     if (![11, 12].every((i) => valid(p, i, c))) return null;
     const reset = t - this.last > 300,
@@ -153,6 +154,7 @@ export class Motion {
     if (reset) {
       this.fired = [-Infinity, -Infinity];
       this.pair = new GuardPair();
+      this.lens = new LensJab();
       this.edge = [new EdgeMotion(), new EdgeMotion()];
       this.lostAt = [-Infinity, -Infinity];
       this.cool = [-Infinity, -Infinity];
@@ -168,11 +170,16 @@ export class Motion {
     // Verify two distinct hands beside the face across independent hand frames.
     // A single stale hand packet must never override a fast reach.
     const unit = b.span * opt.aspect;
+    const closeSide = opt.upper
+      ? this.lens.update(t, p, h, handAge, cue, b, opt.aspect, c, this.fired)
+      : -1;
+    const close = this.lens.active.map((until) => t < until);
+    if (closeSide >= 0) this.pair = new GuardPair();
     const anchors =
       opt.upper && valid(p, 0, c)
         ? this.pair.update(t, p, h, handAge, b.span, opt.aspect, c)
         : null;
-    let covered = !!anchors;
+    let covered = !!anchors && !close.some(Boolean);
     const palms =
       opt.upper && valid(p, 0, c) && h?.length === 2 && Math.abs(handAge) < 150
         ? h.map((hand) => hand[0]).sort((a, b) => b.x - a.x)
@@ -399,6 +406,15 @@ export class Motion {
           : 0;
       return this.prev[i].clone().lerp(point, alpha + (1 - alpha) * catchUp);
     });
+    // The fist can hide the shoulder line or flip the model's left/right
+    // assignment. Keep the last reliable torso for this brief occlusion.
+    if (
+      !reset &&
+      close.some(Boolean) &&
+      (p[11].x - p[12].x < 0.55 * b.span || q[11].x <= q[12].x)
+    ) {
+      for (let i = 0; i <= 12; i++) q[i] = this.prev[i].clone();
+    }
     this.prev = q.map((v) => v.clone());
     const chest = mid(q[11], q[12]);
     const hips = !opt.upper && [23, 24].every((i) => valid(p, i, c));
@@ -485,6 +501,48 @@ export class Motion {
         }
         this.traces[j] = [];
       }
+      if (
+        close[1 - j] &&
+        (target.z - chest.z > 0.42 ||
+          target.z < chest.z + 0.06 ||
+          (target.x - chest.x) * s < 0 ||
+          !wristOK(j))
+      ) {
+        // A stationary guard hand should not mirror the punching glove.
+        const palm = h?.find(
+          (hand) =>
+            Math.abs(handAge) < 165 &&
+            (hand[0].x - b.x) * s > 0.06 * b.span &&
+            Math.abs(hand[0].x - b.x) < 0.64 * b.span &&
+            Math.abs(hand[0].y - p[0].y) < 0.55 * unit,
+        )?.[0];
+        target
+          .copy(chest)
+          .add(
+            new V(
+              palm ? ((palm.x - b.x) * 0.42) / b.span : s * 0.14,
+              palm ? clamp(((b.y - palm.y) * 0.42) / unit, -0.04, 0.2) : 0.07,
+              0.28,
+            ),
+          );
+        q[i + 2] = a.clone().add(new V(0.04 * s, -0.24, 0.09));
+        estimated[j] = true;
+      }
+      if (close[j]) {
+        // Wrist depth collapses near the camera. Keep the reach on its
+        // own side, following the shoulder and the last trustworthy height.
+        if (closeSide === j) {
+          this.lens.target = new V(
+            -s * 0.075,
+            clamp(this.limbs[j]?.hand.y ?? 0.05, -0.05, 0.14),
+            len * 0.94,
+          );
+        }
+        target.copy(a).add(this.lens.target);
+        q[i + 2] = a.clone().add(new V(0.055 * s, -0.07, len * 0.47));
+        this.traces[j] = [];
+        estimated[j] = true;
+      }
       if (covered) {
         // Keep a small separation so the glove shells meet without clipping.
         const offset = anchors[j].clone();
@@ -510,7 +568,15 @@ export class Motion {
         ),
       );
       const history = this.traces[j];
-      if (reset || merged || swapped || closing || covered) history.length = 0;
+      if (
+        reset ||
+        merged ||
+        swapped ||
+        closing ||
+        covered ||
+        close.some(Boolean)
+      )
+        history.length = 0;
       while (history.length && history[0].t < t - 185 && history.length > 1)
         history.shift();
       const rel = hand.clone().sub(chest);
@@ -540,7 +606,14 @@ export class Motion {
         history[0] && t - history[0].t <= 245 ? history[0] : { rel, t };
       const d = rel.clone().sub(old.rel);
       speed.push((d.length() * 1000) / Math.max(1, t - old.t));
-      if (!covered && ok && !merged && !swapped && !reach[j].extended)
+      if (
+        !close.some(Boolean) &&
+        !covered &&
+        ok &&
+        !merged &&
+        !swapped &&
+        !reach[j].extended
+      )
         history.push({ rel, t });
       guard.push(
         wristOK(j) &&
@@ -617,6 +690,8 @@ export class Motion {
           (last && t - this.fired[j] < 450 && t - this.lostAt[j] < 140))
       )
         kind = "";
+      if (closeSide === j) kind = "straight";
+      else if (close.some(Boolean) || t - this.lens.last[j] < 350) kind = "";
       if (kind) {
         this.fired[j] = t;
         const axis =
@@ -690,7 +765,7 @@ export class Motion {
       (!faceOK || Math.abs(hx) > 0.15 || Math.abs(sx - hx) < 0.18) &&
       Math.abs(side) > threshold * (this.dodge === direction ? 0.7 : 1);
     this.dodge =
-      lateral && Math.abs(side) > 0.45
+      lateral && Math.abs(side) > (this.dodge === direction ? 0.29 : 0.36)
         ? direction
         : duck
           ? "Duck"
@@ -725,6 +800,7 @@ export class Motion {
       guardLabel,
       covered,
       strike: hit,
+      closeSide,
       estimated,
       gloveSpeed,
       recovered: recovered.map(Boolean),
