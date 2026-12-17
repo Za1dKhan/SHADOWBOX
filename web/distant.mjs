@@ -16,7 +16,7 @@ export class Distant {
     this.start ??= t;
     // Recenter once after stepping away from the record button. Require
     // relaxed arms, stable shoulders and an upright, visible head.
-    if (!this.base && t - this.start < 5500) {
+    if (!this.base && t - this.start > 540 && t - this.start < 5500) {
       if (
         [0, 7, 8, 13, 14].every((i) => (p[i].visibility ?? 1) >= o.conf) &&
         [15, 16].every(
@@ -52,7 +52,7 @@ export class Distant {
       down = (face ? 0.7 * (faceY - b.faceY) + 0.3 * (y - b.y) : y - b.y) / u;
     const duck =
       down > (this.dodge === "Duck" ? 0.2 : 0.33) && (y - b.y) / u > 0.12;
-    if (duck) this.roll = t;
+    if (duck && down > 0.445) this.roll = t;
     const lateral = Math.abs(side) > (this.dodge?.includes(" ") ? 0.32 : 0.45);
     this.dodge = lateral
       ? (side > 0 ? "Left " : "Right ") +
@@ -95,6 +95,11 @@ export class Distant {
               )
             ? "Low guard"
             : "";
+    if (
+      gap < -0.18 &&
+      arms.every((a) => a.ok && a.height > -0.38 && a.out < -0.3)
+    )
+      guard = "Cross guard";
     for (let j = 0; j < 2; j++) {
       const a = arms[j],
         other = arms[1 - j],
@@ -119,6 +124,14 @@ export class Distant {
       const sweep =
         past.some((r) => r.out > 0.33 && r.depth > 0.12 && r.height < 0.24) &&
         a.out < 0.31;
+      // A downward load followed by a fast vertical reversal can finish
+      // with a bent elbow. Ignore unreliable depth at the bottom of the arc.
+      const vertical =
+        loaded.some(
+          (r) => r.height < -1 && a.height - r.height > 1.35 && r.out < 0.36,
+        ) &&
+        a.height > 0.3 &&
+        a.flare < 0.49;
       const hook =
         sweep ||
         (a.height > 0.65 &&
@@ -130,7 +143,7 @@ export class Distant {
         (a.height > 0.69 && a.flare > 0.45);
       const low =
         a.height < -0.17 &&
-        a.height > -0.86 &&
+        a.height > -1.02 &&
         a.ext > 0.855 &&
         a.depth > 0.24 &&
         (rise > 0.096 ||
@@ -139,8 +152,43 @@ export class Distant {
             a.height < -0.56 &&
             past.some((r) => r.height > -0.4))) &&
         past.some((r) => r.height > -0.25 || r.ext < 0.78) &&
-        a.out < 0.06 &&
+        a.out < 0.09 &&
         other.drop > 0.63;
+      // Short jabs may reverse before the elbow reaches shoulder height.
+      const short =
+        past.slice(-2).some((r) => r.drop - a.drop > 0.37) &&
+        a.height < 0.4 &&
+        rise > 0.43 &&
+        a.drop < 0.42 &&
+        other.drop > 0.815 &&
+        a.height > -0.14 &&
+        a.out < 0.19 &&
+        a.ext > 0.735 &&
+        a.depth > 0.23;
+      const scoop =
+        vertical && rise > 0.38 && a.drop < 0.5 && other.drop > 0.58;
+      const body =
+        a.height < -0.69 &&
+        a.height > -1.55 &&
+        a.ext > 0.845 &&
+        a.depth > 0.16 &&
+        a.drop > 0.52 &&
+        rise > 0.14 &&
+        other.drop > 0.69 &&
+        past.some((r) => r.height > -0.46 && r.ext < 0.8) &&
+        other.height < -0.38 &&
+        other.height - a.height > 0.13 &&
+        !vertical;
+      // After a slip the punching shoulder may still be outside the neutral lane.
+      const counter =
+        lateral &&
+        a.out > 0.32 &&
+        a.out < 0.96 &&
+        a.drop < 0 &&
+        a.height > 0.24 &&
+        a.ext > 0.9 &&
+        rise > 0.47 &&
+        other.drop > 0.47;
       const forward =
         (a.drop < 0.26 || (a.drop < 0.32 && (upper || a.flare < 0.12))) &&
         a.height > -0.1 &&
@@ -156,26 +204,36 @@ export class Distant {
         );
       const active = t - this.fired[j] < 175;
       if (
+        !(
+          this.lastKind[j] === "uppercut" &&
+          t - this.fired[j] < 610 &&
+          !past.some((r) => r.height < 0)
+        ) &&
         rearmed &&
         a.ok &&
-        !duck &&
-        (!lateral || a.drop < 0.1 || a.height > 0.34) &&
+        (!duck || (low && rise > 0.19 && down < 0.5)) &&
+        (!lateral || a.drop < 0.1 || a.height > 0.34 || (low && rise > 0.19)) &&
         t - this.start > 350 &&
         t - this.fired[j] > (this.lastKind[j] === "straight" ? 228 : 380) &&
-        a.out < 0.33 &&
-        (forward || low) &&
-        (other.drop - a.drop > 0.29 || low) &&
+        (a.out < 0.33 ||
+          counter ||
+          (a.ext > 0.91 && a.depth > 0.36 && a.out < 0.42)) &&
+        (forward || low || short || scoop || counter || body) &&
+        (other.drop - a.drop > 0.29 || low || body || scoop) &&
         !(high.every(Boolean) && gap < 0.45 && other.drop < 0.57)
       ) {
-        a.kind = low
-          ? "straight"
-          : hook && a.flare > 0.49
-            ? "hook"
-            : upper
-              ? "uppercut"
-              : hook
-                ? "hook"
-                : "straight";
+        a.kind = vertical
+          ? "uppercut"
+          : low || body || counter
+            ? "straight"
+            : hook && a.flare > 0.49
+              ? "hook"
+              : upper &&
+                  (this.lastKind[j] !== "straight" || t - this.fired[j] > 550)
+                ? "uppercut"
+                : hook
+                  ? "hook"
+                  : "straight";
         this.fired[j] = t;
         this.lastKind[j] = a.kind;
       }
@@ -188,6 +246,18 @@ export class Distant {
           ? Math.max(a.kind ? 1 : 0, drive)
           : drive * sat((a.ext - 0.73) / 0.16);
       if (moving && this.lastKind[j] !== "straight") a.reach = 0.37;
+      if (moving && a.height < -0.5 && a.ext > 0.84 && a.depth > 0.16)
+        a.reach = Math.max(a.reach, 0.7);
+      // Both hands reaching forward is a pose, not a pair of simultaneous strikes.
+      if (
+        a.ext > 0.89 &&
+        a.depth > 0.38 &&
+        a.drop < 0.4 &&
+        Math.abs(a.out) < 0.45 &&
+        gap > 0.72 &&
+        !moving
+      )
+        a.reach = Math.max(a.reach, sat((a.depth - 0.26) / 0.21));
       if (gap < 0.48 && high.every(Boolean) && !moving) a.reach = 0;
     }
     this.history.push({ arms, t });

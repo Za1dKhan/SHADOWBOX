@@ -1,3 +1,4 @@
+import { standing } from "./standing.mjs";
 // Regression labels for the distant 180-second recording. No prompts
 // or labels are fed into Motion. Use node tools/distance-replay.mjs motion.json
 import fs from "node:fs";
@@ -7,146 +8,152 @@ const { rows, settings, profile } = JSON.parse(
 );
 if (rows.at(-1).t < 179000 || profile.span >= 0.215)
   throw Error("Expected the distant trial");
-const groups = [
-  [
-    "Setup",
-    0,
-    30,
-    "",
-    [],
-    [
-      [2.5, 5, "Still"],
-      [6.5, 10, "High guard"],
-      [12.45, 12.85, "R"],
-      [16.25, 16.55, "L"],
-    ],
-  ],
-  [
-    "Straights",
-    30,
-    41,
-    "Ls Ls Ls Ls Ls Ls Rs Rs Rs Rs Rs Rs",
-    [
-      31.47, 31.87, 33.15, 33.59, 34.9, 35.29, 36.08, 36.7, 37.84, 38.27, 39.24,
-      39.7,
-    ],
-  ],
-  [
-    "Doubles",
-    41,
-    51,
-    "Ls Ls Ls Ls Ls Ls Rs Rs Rs Rs Rs Rs",
-    [
-      41.82, 42.12, 43.01, 43.36, 44.3, 44.56, 45.71, 46.13, 47.07, 47.45, 48.3,
-      48.68,
-    ],
-  ],
-  ["Hooks", 51, 55.8, "Lh Rh Lh Rh", [51.77, 52.88, 54.04, 55]],
-  ["Uppercuts", 55.8, 61, "Lu Ru Lu Ru", [56.39, 57.52, 58.54, 59.37]],
-  [
-    "Body shots",
-    61,
-    65.6,
-    "Ls Rs Ls Rs Ls Rs",
-    [61.45, 61.82, 62.98, 63.31, 64.52, 64.93],
-  ],
-  // Ambiguous freestyle and feint punches are checked by side and timing.
-  ["Feint follow-through", 65.6, 70, "R R", [67.12, 69.05]],
-  [
-    "Blocks",
-    70,
-    96,
-    "",
-    [],
-    [
-      [71.6, 76, "High guard"],
-      [78, 78.5, "High guard"],
-      [82, 85.5, "Low guard"],
-      [86.4, 87.4, "Left cover"],
-      [88, 89, "Right cover"],
-      [91, 91.7, "Cross guard"],
-    ],
-  ],
-  [
-    "Recovery and slips",
-    96,
-    121,
-    "",
-    [],
-    [
-      [111, 115, "Still"],
-      [117.5, 118.1, "Left dodge"],
-      [118.8, 119.15, "Right dodge"],
-    ],
-  ],
-  [
-    "Ducks and rolls",
-    121,
-    141,
-    "",
-    [],
-    [
-      [121.5, 121.8, "Duck"],
-      [123, 123.5, "Duck"],
-      [127.8, 128, "Left dodge"],
-      [128.6, 129, "Right dodge"],
-      [132, 132.3, "Duck"],
-      [133.3, 133.6, "Duck"],
-      [137.4, 137.8, "Left weave"],
-      [139, 139.45, "Right weave"],
-    ],
-  ],
-  [
-    "Fast combos",
-    141,
-    151,
-    "Ls Rs Ls Ls Rs Ls Rs Ls Rs Ls Rs Ls Rs",
-    [
-      141.55, 141.87, 142.23, 143.59, 143.87, 144.24, 146.19, 146.62, 146.92,
-      148.16, 148.56, 148.82, 149.19,
-    ],
-  ],
-  [
-    "Mixed",
-    151,
-    156,
-    "L R L L R L",
-    [151.71, 152.14, 152.71, 154.46, 154.85, 155.22],
-  ],
-  [
-    "Counters",
-    156,
-    165.8,
-    "R L R L L R",
-    [157.15, 158.7, 160.06, 162.29, 163.04, 163.93],
-  ],
-  [
-    "Freestyle",
-    165.8,
-    171.6,
-    "L R L R L R L R L L R",
-    [
-      166.27, 166.52, 166.77, 167.4, 167.8, 168.41, 168.65, 169.08, 169.54,
-      171.05, 171.24,
-    ],
-  ],
-  [
-    "Finish",
-    171.6,
-    181,
-    "",
-    [],
-    [
-      [172, 175, "High guard"],
-      [177, 179, "Still"],
-    ],
-  ],
-];
+const groups = process.argv.includes("--standing")
+  ? standing
+  : [
+      [
+        "Setup",
+        0,
+        30,
+        "",
+        [],
+        [
+          [2.5, 5, "Still"],
+          [6.5, 10, "High guard"],
+          [12.45, 12.85, "R"],
+          [16.25, 16.55, "L"],
+        ],
+      ],
+      [
+        "Straights",
+        30,
+        41,
+        "Ls Ls Ls Ls Ls Ls Rs Rs Rs Rs Rs Rs",
+        [
+          31.47, 31.87, 33.15, 33.59, 34.9, 35.29, 36.08, 36.7, 37.84, 38.27,
+          39.24, 39.7,
+        ],
+      ],
+      [
+        "Doubles",
+        41,
+        51,
+        "Ls Ls Ls Ls Ls Ls Rs Rs Rs Rs Rs Rs",
+        [
+          41.82, 42.12, 43.01, 43.36, 44.3, 44.56, 45.71, 46.13, 47.07, 47.45,
+          48.3, 48.68,
+        ],
+      ],
+      ["Hooks", 51, 55.8, "Lh Rh Lh Rh", [51.77, 52.88, 54.04, 55]],
+      ["Uppercuts", 55.8, 61, "Lu Ru Lu Ru", [56.39, 57.52, 58.54, 59.37]],
+      [
+        "Body shots",
+        61,
+        65.6,
+        "Ls Rs Ls Rs Ls Rs",
+        [61.45, 61.82, 62.98, 63.31, 64.52, 64.93],
+      ],
+      // Ambiguous freestyle and feint punches are checked by side and timing.
+      ["Feint follow-through", 65.6, 70, "R R", [67.12, 69.05]],
+      [
+        "Blocks",
+        70,
+        96,
+        "",
+        [],
+        [
+          [71.6, 76, "High guard"],
+          [78, 78.5, "High guard"],
+          [82, 85.5, "Low guard"],
+          [86.4, 87.4, "Left cover"],
+          [88, 89, "Right cover"],
+          [91, 91.7, "Cross guard"],
+        ],
+      ],
+      [
+        "Recovery and slips",
+        96,
+        121,
+        "",
+        [],
+        [
+          [111, 115, "Still"],
+          [117.5, 118.1, "Left dodge"],
+          [118.8, 119.15, "Right dodge"],
+        ],
+      ],
+      [
+        "Ducks and rolls",
+        121,
+        141,
+        "",
+        [],
+        [
+          [121.5, 121.8, "Duck"],
+          [123, 123.5, "Duck"],
+          [127.8, 128, "Left dodge"],
+          [128.6, 129, "Right dodge"],
+          [132, 132.3, "Duck"],
+          [133.3, 133.6, "Duck"],
+          [137.4, 137.8, "Left weave"],
+          [139, 139.45, "Right weave"],
+        ],
+      ],
+      [
+        "Fast combos",
+        141,
+        151,
+        "Ls Rs Ls Ls Rs Ls Rs Ls Rs Ls Rs Ls Rs",
+        [
+          141.55, 141.87, 142.23, 143.59, 143.87, 144.24, 146.19, 146.62,
+          146.92, 148.16, 148.56, 148.82, 149.19,
+        ],
+      ],
+      [
+        "Mixed",
+        151,
+        156,
+        "L R L L R L",
+        [151.71, 152.14, 152.71, 154.46, 154.85, 155.22],
+      ],
+      [
+        "Counters",
+        156,
+        165.8,
+        "R L R L L R",
+        [157.15, 158.7, 160.06, 162.29, 163.04, 163.93],
+      ],
+      [
+        "Freestyle",
+        165.8,
+        171.6,
+        "L R L R L R L R L L R",
+        [
+          166.27, 166.52, 166.77, 167.4, 167.8, 168.41, 168.65, 169.08, 169.54,
+          171.05, 171.24,
+        ],
+      ],
+      [
+        "Finish",
+        171.6,
+        181,
+        "",
+        [],
+        [
+          [172, 175, "High guard"],
+          [177, 179, "Still"],
+        ],
+      ],
+    ];
 function check(a, label) {
   if (!a) return false;
   const { q, chest: c, dodge: d, guardLabel: g } = a;
   const l = q[15],
     r = q[16];
+  if (label === "Reach") return Math.min(l.z, r.z) > c.z + 0.38;
+  if (label === "Down") return Math.max(l.y, r.y) < c.y - 0.25;
+  if (label === "Left edge") return l.x > c.x + 0.5;
+  if (label === "Right edge") return r.x < c.x - 0.5;
   if (label === "Still") return !d;
   if (label === "L" || label === "R")
     return (label === "L" ? l : r).y > c.y + 0.22;

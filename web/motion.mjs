@@ -894,16 +894,21 @@ export class Motion {
           0.22 + arm.reach * (len * 0.98 - 0.22),
         );
         if (arm.height > 0 && arm.drop > 0)
-          offset.y += Math.min(0.047, arm.height * 0.42, arm.drop * 0.24);
-        if (arm.height < -0.83) offset.z = 0.1;
-        if (Math.abs(arm.out) > 0.7) offset.z = 0.08;
+          offset.y += Math.min(0.028, arm.height * 0.32, arm.drop * 0.2);
+        if (arm.height < -0.83 && arm.reach < 0.3) offset.z = 0.1;
+        if (Math.abs(arm.out) > 0.7 && arm.reach < 0.3) offset.z = 0.08;
         offset.multiplyScalar(gain);
         if (!reset && this.limbs[j] && !arm.kind) {
           const last = this.limbs[j].hand;
           const travel = last.distanceTo(offset);
           offset.lerp(
             last,
-            (1 - smooth(dt, opt.ms * 1.6)) * clamp(1 - travel / 0.15, 0, 1),
+            (1 - smooth(dt, opt.ms * 1.6)) *
+              clamp(
+                1 - Math.max(travel / 0.105, (travel * 1000) / dt / 1.45),
+                0,
+                1,
+              ),
           );
         }
         target.copy(a).add(offset);
