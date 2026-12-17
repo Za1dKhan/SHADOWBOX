@@ -118,8 +118,8 @@ function show(packet = null, result = null) {
   trial.enable(mode === "live" && !paused && step < 0 && !!base && !!result);
   if (trial.recording && packet && packet.t === input.time) {
     count++;
-    scene.draw(pose, bones);
-    trial.pair(packet, result, input, $("ring"), lat, opt);
+    const rendered = scene.draw(pose, bones, true);
+    trial.pair(packet, result, input, rendered, lat, opt);
   }
   const p = packet?.p;
   const confidence = p
@@ -167,7 +167,7 @@ function show(packet = null, result = null) {
 }
 function stop(msg = "Camera off. Start again when ready.") {
   neutralHold = null;
-  trial.finish();
+  trial.finish(msg);
   zoom = 1;
   wideUntil = 0;
   session++;
@@ -203,7 +203,7 @@ function key() {
 }
 function calibrate() {
   neutralHold = null;
-  trial.finish();
+  trial.finish("Recalibration");
   if (mode !== "live") {
     if (mode !== "loading") live(true);
     return;
@@ -346,6 +346,9 @@ async function live(force = false) {
       stream.getTracks().forEach((x) => x.stop());
       return;
     }
+    stream.getVideoTracks()[0].onended = () => {
+      if (token === session) stop("Camera disconnected");
+    };
     video.srcObject = stream;
     await video.play();
     if (token !== session) return;
@@ -530,7 +533,7 @@ $("quick").onclick = () => {
   motion = new Motion();
 };
 $("pause").onclick = () => {
-  trial.finish();
+  trial.finish("Paused");
   paused = !paused;
   $("pause").textContent = paused ? "P  Resume" : "P  Pause";
   start = 0;

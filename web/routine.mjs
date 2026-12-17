@@ -48,8 +48,13 @@ export function stageAt(t, ms, count) {
   };
 }
 
-export function reviewStages(rows, elapsed) {
-  return routine
+export function planFrom(first) {
+  if (!Number.isInteger(first) || first < 0 || first >= routine.length)
+    throw new RangeError("Invalid starting step");
+  return first ? [routine[0], ...routine.slice(first)] : routine;
+}
+export function reviewStages(rows, elapsed, plan = routine) {
+  return plan
     .map(([name, prompt, requested = ""], stage) => {
       const startMs = stage * stageMs;
       const frames = rows.filter((r) => r.stage === stage);
@@ -71,6 +76,7 @@ export function reviewStages(rows, elapsed) {
         flags.push("check strike sequence");
       return {
         stage,
+        step: routine.indexOf(plan[stage]) + 1,
         name,
         prompt,
         startMs,

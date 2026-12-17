@@ -1,3 +1,4 @@
+import { Gestures } from "./gestures.mjs";
 import { LensJab } from "./approach.mjs";
 import {
   alignLateral,
@@ -155,6 +156,7 @@ export class Motion {
       this.fired = [-Infinity, -Infinity];
       this.pair = new GuardPair();
       this.lens = new LensJab();
+      this.gestures = new Gestures();
       this.edge = [new EdgeMotion(), new EdgeMotion()];
       this.lostAt = [-Infinity, -Infinity];
       this.cool = [-Infinity, -Infinity];
@@ -170,16 +172,43 @@ export class Motion {
     // Verify two distinct hands beside the face across independent hand frames.
     // A single stale hand packet must never override a fast reach.
     const unit = b.span * opt.aspect;
+    const g = opt.upper
+      ? this.gestures.update({ p, h, t, handAge, cue }, b, opt.aspect)
+      : null;
+    const suppressed =
+      g &&
+      (g.defense ||
+        g.loading.some(Boolean) ||
+        g.arc.some(Boolean) ||
+        g.held.some(Boolean) ||
+        (g.inhibit.every(Boolean) && cue?.score > 0.4));
     const closeSide = opt.upper
-      ? this.lens.update(t, p, h, handAge, cue, b, opt.aspect, c, this.fired)
+      ? this.lens.update(
+          t,
+          p,
+          h,
+          handAge,
+          suppressed ? null : cue,
+          b,
+          opt.aspect,
+          c,
+          this.fired,
+        )
       : -1;
+    if (suppressed) this.lens.active.fill(-Infinity);
     const close = this.lens.active.map((until) => t < until);
     if (closeSide >= 0) this.pair = new GuardPair();
     const anchors =
       opt.upper && valid(p, 0, c)
         ? this.pair.update(t, p, h, handAge, b.span, opt.aspect, c, cue, b)
         : null;
-    let covered = !!anchors && !close.some(Boolean);
+    let covered =
+      !!anchors &&
+      !close.some(Boolean) &&
+      !g?.held.some(Boolean) &&
+      !g?.arc.some(Boolean) &&
+      !g?.label &&
+      !g?.crossing;
     const palms =
       opt.upper && valid(p, 0, c) && h?.length === 2 && Math.abs(handAge) < 150
         ? h.map((hand) => hand[0]).sort((a, b) => b.x - a.x)
@@ -290,6 +319,9 @@ export class Motion {
       const i = 11 + j;
 
       const blocked =
+        g?.defense ||
+        g?.held.some(Boolean) ||
+        !!g?.label ||
         (covered && this.pair.raised) ||
         (guardingHands && Math.abs(handAge) < 45) ||
         !opt.upper ||
@@ -412,7 +444,12 @@ export class Motion {
       opt.upper &&
       !reset &&
       (this.lens.ambiguous || q[11].x <= q[12].x || p[11].x < p[12].x);
-    if (!reset && (close.some(Boolean) || reversed)) {
+    if (
+      !reset &&
+      (close.some(Boolean) ||
+        reversed ||
+        (g?.held.some(Boolean) && q[11].x - q[12].x < 0.24))
+    ) {
       for (let i = 0; i <= 12; i++) q[i] = this.prev[i].clone();
     }
     // A covered face can collapse the shoulder span. Keep the previous
@@ -584,6 +621,44 @@ export class Motion {
         this.traces[j] = [];
         estimated[j] = true;
       }
+      if (
+        g &&
+        t - this.gestures.lastArc[j] < 335 &&
+        !covered &&
+        !g.held.some(Boolean) &&
+        wristOK(j) &&
+        !outside
+      ) {
+        // Keep the glove in front of the shoulder during a bent-arm arc.
+        // Foreshortening can otherwise put a rising fist behind the body.
+        const x = clamp(((wrist.x - b.x) * 0.42) / b.span, -0.54, 0.54);
+        const y = clamp(((b.y - wrist.y) * 0.42) / unit, -0.28, 0.4);
+        target.lerp(
+          chest.clone().add(new V(x, y, clamp(target.z - chest.z, 0.22, 0.42))),
+          0.72,
+        );
+        target.z = Math.max(target.z, chest.z + 0.17);
+        estimated[j] = true;
+      } else if (g?.crossing && !g.held.some(Boolean)) {
+        const crossed = chest
+          .clone()
+          .add(new V(-s * 0.115, 0.085, j ? 0.31 : 0.235));
+        target
+          .copy(a)
+          .add(this.limbs[j]?.hand || new V())
+          .lerp(crossed, smooth(dt, 54));
+        q[i + 2] = a.clone().add(new V(-s * 0.14, -0.21, 0.14));
+        estimated[j] = true;
+      } else if (g?.held[j]) {
+        target.copy(a).add(new V(s * 0.015, 0.065, len * 0.95));
+        q[i + 2] = a.clone().add(new V(0.055 * s, -0.08, len * 0.47));
+        estimated[j] = true;
+      } else if (g?.label) {
+        const palm = g.palms[j];
+        target.copy(chest).add(new V(0.42 * palm.x, 0.42 * palm.y, 0.24));
+        q[i + 2] = a.clone().add(new V(0.035 * s, -0.28, 0.06));
+        estimated[j] = true;
+      }
       if (covered) {
         // Keep a small separation so the glove shells meet without clipping.
         const offset = anchors[j].clone();
@@ -739,6 +814,22 @@ export class Motion {
         t - this.lens.last[j] < 420
       )
         kind = "";
+      if (g) {
+        if (
+          g.inhibit[j] ||
+          g.held.some(Boolean) ||
+          g.startHold.some(Boolean) ||
+          g.label ||
+          (cue &&
+            t - this.fired[j] < 390 &&
+            t - this.lostAt[j] < 220 &&
+            closeSide !== j)
+        )
+          kind = "";
+        if (g.startHold[j] && !g.held[1 - j] && t - this.fired[j] > 500)
+          kind = "straight";
+        if (g.arc[j] && t - this.fired[j] > 500) kind = g.arc[j];
+      }
       if (kind) {
         this.fired[j] = t;
         const axis =
@@ -794,6 +885,9 @@ export class Motion {
       (wristOK(0) && wristOK(1) && !merged && !swapped)
     )
       this.guard = "";
+    if (g?.label) this.guard = g.label;
+    if (g?.crossing) this.guard = "Cross guard";
+    if (g?.held.some(Boolean) || g?.arc.some(Boolean)) this.guard = "";
     const guardLabel = this.guard;
 
     // Use calibrated camera distances, independent of avatar movement gain.

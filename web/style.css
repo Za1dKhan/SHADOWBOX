@@ -347,3 +347,10 @@ section:has(#cue:not([hidden])) #state {
 #report {
   color: white;
 }
+#startLabel[hidden] {
+  display: none;
+}
+#startAt {
+  margin-left: auto;
+  max-width: 76%;
+}

@@ -253,7 +253,71 @@ export function stage(canvas) {
     pitch = i === 3 ? 0.19 : 0.075;
     radius = [3.85, 3.85, 3.85, 2.16, 3.4][i];
   }
-  function draw({ q, chest, pelvis, covered, estimated }, bones) {
+  // A graphics reset can leave a transparent canvas even while the
+  // tracking worker continues. Keep a CPU-only mirror for those frames.
+  const backup = document.createElement("canvas");
+  backup.width = 800;
+  backup.height = 560;
+  backup.hidden = true;
+  backup.style.cssText =
+    "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#0a1221";
+  canvas.after(backup);
+  const ink2 = backup.getContext("2d", {
+    alpha: false,
+    willReadFrequently: true,
+  });
+  const sample = document.createElement("canvas");
+  sample.width = sample.height = 12;
+  const check = sample.getContext("2d", { willReadFrequently: true });
+  let lost = false,
+    frame = 0;
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    lost = true;
+  });
+  canvas.addEventListener("webglcontextrestored", () => {
+    lost = false;
+    frame = 0;
+  });
+  function fallback(q) {
+    backup.hidden = false;
+    ink2.fillStyle = "#0a1221";
+    ink2.fillRect(0, 0, 800, 560);
+    const point = (i) => [400 - 255 * q[i].x, 525 - 255 * q[i].y];
+    ink2.lineCap = "round";
+    for (const [a, b] of pairs) {
+      ink2.strokeStyle = "#88a1bb";
+      ink2.lineWidth = 14;
+      ink2.beginPath();
+      ink2.moveTo(...point(a));
+      ink2.lineTo(...point(b));
+      ink2.stroke();
+    }
+    for (const i of [0, 15, 16]) {
+      ink2.fillStyle = i === 0 ? "#dae3ef" : i === 15 ? "#52f4cf" : "#407aff";
+      ink2.beginPath();
+      ink2.arc(
+        ...point(i),
+        i === 0 ? 30 : 18 + 16 * clamp(q[i].z, 0, 1),
+        0,
+        2 * Math.PI,
+      );
+      ink2.fill();
+    }
+    ink2.font = "bold 16px monospace";
+    ink2.fillStyle = "#fff";
+    ink2.fillText("2D MIRROR   /   Recovering 3D view", 18, 24);
+    return backup;
+  }
+  function draw(
+    { q, chest, pelvis, covered, estimated },
+    bones,
+    recording = false,
+  ) {
+    if (lost || renderer.getContext().isContextLost()) return fallback(q);
+    const ratio = recording ? 1 : Math.min(devicePixelRatio, 1.6);
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+
     const width = canvas.clientWidth,
       height = canvas.clientHeight;
     if (
@@ -336,7 +400,20 @@ export function stage(canvas) {
       lines.geometry.setFromPoints(pairs.flat().map((i) => q[i]));
       lines.geometry.computeBoundingSphere();
     }
-    renderer.render(scene, camera);
+    try {
+      renderer.render(scene, camera);
+      if (recording && (frame++ % 5 === 0 || !backup.hidden)) {
+        check.clearRect(0, 0, 12, 12);
+        check.drawImage(canvas, 0, 0, 12, 12);
+        const pixels = check.getImageData(0, 0, 12, 12).data;
+        if (!pixels.some((v, i) => i % 4 !== 3 && v > 50)) return fallback(q);
+      }
+      backup.hidden = true;
+      return canvas;
+    } catch (error) {
+      if (backup.hidden) console.warn("3D view unavailable", error);
+      return fallback(q);
+    }
   }
   view(0);
   return { draw, view };

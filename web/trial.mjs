@@ -1,5 +1,6 @@
 import {
   routine,
+  planFrom,
   stageMs as guidedMs,
   stageAt,
   reviewStages,
@@ -120,6 +121,11 @@ export function trialController() {
     review = $("review");
   const mode = $("trialMode");
   const guided = () => mode.value === "guided";
+  const first = $("startAt");
+  routine.forEach(([name], i) =>
+    first.add(new Option(i + 1 + " · " + name, i)),
+  );
+  first.onchange = update;
   const guide = $("instructions");
   for (const [name, text] of routine) {
     const li = document.createElement("li");
@@ -131,13 +137,17 @@ export function trialController() {
     finishing = false,
     ready = false;
   function update() {
+    $("startLabel").hidden = !guided();
+    first.disabled = !!active || finishing;
     mode.disabled = !!active || finishing;
     $("plan").hidden = !guided();
     button.disabled = finishing || (!ready && !active);
     button.textContent = active
       ? "Finish early"
       : guided()
-        ? "Record 3 min trial"
+        ? +first.value
+          ? "Record " + planFrom(+first.value).length * 5 + "s trial"
+          : "Record 3 min trial"
         : "Record 40s trial";
   }
   function clear() {
@@ -177,9 +187,10 @@ export function trialController() {
       String(left % 60).padStart(2, "0") +
       " left";
   }
-  function finish() {
+  function finish(reason = "Finished early") {
     if (!active) return;
     const a = active;
+    a.stopReason = reason;
     a.elapsed = Math.min(a.duration, Math.round(performance.now() - a.start));
     active = null;
     finishing = true;
@@ -187,7 +198,7 @@ export function trialController() {
     cue.hidden = true;
     report.textContent = "Preparing local review…";
     update();
-    a.rec.stop();
+    if (a.rec.state !== "inactive") a.rec.stop();
   }
   function begin(settings, profile) {
     if (active) return finish();
@@ -195,7 +206,7 @@ export function trialController() {
     clear();
     const full = guided();
     const steps = full
-      ? routine
+      ? planFrom(+first.value)
       : prompts.map((text, i) => ["Quick " + (i + 1), text]);
     const stageMs = full ? guidedMs : 4000;
     const duration = stageMs * steps.length;
@@ -203,7 +214,10 @@ export function trialController() {
     const canvas = document.createElement("canvas");
     canvas.width = 1280;
     canvas.height = 480;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", {
+      willReadFrequently: true,
+      alpha: false,
+    });
     ctx.fillStyle = "#0b1527";
     ctx.fillRect(0, 0, 1280, 480);
     const chunks = [],
@@ -218,7 +232,12 @@ export function trialController() {
       rec.ondataavailable = (e) => {
         if (e.data.size) chunks.push(e.data);
       };
+      rec.onerror = () => {
+        if (active === session) finish("Recorder error");
+      };
       rec.onstop = async () => {
+        if (active === session) finish("Recorder stopped unexpectedly");
+
         stream.getTracks().forEach((track) => track.stop());
         try {
           if (!rows.length || !chunks.length) {
@@ -227,10 +246,14 @@ export function trialController() {
           }
           const video = new Blob(chunks, { type: "video/webm" });
           const summary = summarize(rows);
-          const stages = full ? reviewStages(rows, session.elapsed) : undefined;
+          const stages = full
+            ? reviewStages(rows, session.elapsed, steps)
+            : undefined;
           const json = JSON.stringify(
             {
-              version: 3,
+              version: 4,
+              stopReason: session.stopReason,
+              firstStep: full ? +first.value + 1 : 1,
               mode: full ? "guided" : "quick",
               duration,
               elapsed: session.elapsed,
@@ -270,6 +293,8 @@ export function trialController() {
                 (worst / 1000).toFixed(1) +
                 " s.") +
             " This comparison uses estimated landmarks.";
+          if (session.stopReason !== "Complete")
+            report.textContent += " Stopped · " + session.stopReason + ".";
           if (full) {
             const flagged = stages.filter((s) => s.flags.length);
             report.textContent +=
@@ -280,7 +305,7 @@ export function trialController() {
               " steps completed." +
               (flagged.length
                 ? " Review steps " +
-                  flagged.map((s) => s.stage + 1).join(", ") +
+                  flagged.map((s) => s.step).join(", ") +
                   ". Flags compare detections with prompts."
                 : "");
           }
@@ -291,7 +316,7 @@ export function trialController() {
           update();
         }
       };
-      rec.start();
+      rec.start(1000);
     } catch (e) {
       stream?.getTracks().forEach((track) => track.stop());
       report.textContent =
@@ -310,7 +335,7 @@ export function trialController() {
       timer: setInterval(() => {
         const t = performance.now() - start;
         if (t >= duration) {
-          finish();
+          finish("Complete");
           return;
         }
         display(t);
@@ -335,6 +360,7 @@ export function trialController() {
       ms: Math.round(ms),
       presented: Math.round(performance.now() - start),
       status,
+      renderer: ring.id === "ring" ? "3D" : "2D",
       gap,
       action: pose?.action,
       strike: pose?.strike,

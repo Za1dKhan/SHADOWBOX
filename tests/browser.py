@@ -72,12 +72,27 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as api:
         data=json.loads(trial.read('motion.json'))
         print(data['summary'])
         assert data['summary']['lost'] and data['summary']['paired']
+        assert data['version']==4 and data['stopReason']=='Finished early'
+        assert data['firstStep']==1 and any(r['renderer']=='3D' for r in data['rows'])
         assert data['stageMs']==5000 and len(data['prompts'])==36
         assert data['mode']=='guided' and data['stages'][0]['lost']
         assert all('guard' in r and 'dodge' in r and 'strike' in r for r in data['rows'] if r['status']!='Lost')
         assert all(len(row['q'])==33 for row in data['rows'] if row['status']!='Lost')
     page.click('#discard')
     assert page.locator('#saveTrial').is_hidden()
+    page.select_option('#startAt','22')
+    assert page.locator('#trial').inner_text()=='Record 75s trial'
+    page.click('#trial')
+    assert page.locator('#startAt').is_disabled()
+    page.wait_for_function("document.querySelector('#phase').textContent.includes('Head turns')")
+    page.click('#trial')
+    with page.expect_download() as resumed:
+        page.click('#saveTrial')
+    with zipfile.ZipFile(resumed.value.path()) as trial:
+        data=json.loads(trial.read('motion.json'))
+        assert data['firstStep']==23 and data['stages'][1]['step']==23
+        assert data['duration']==75000 and data['stages'][0]['complete']
+    page.click('#discard')
     page.select_option('#trialMode','quick')
     assert page.locator('#trial').inner_text()=='Record 40s trial'
     page.click('#trial')
