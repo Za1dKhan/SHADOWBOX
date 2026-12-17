@@ -321,7 +321,7 @@ export class EdgeMotion {
 // image even though both sets of knuckles remain visible. Track the pair
 // relative to the chest, with a bounded grace period for mutual occlusion.
 export class GuardPair {
-  update(t, p, h, age, span, aspect, confidence) {
+  update(t, p, h, age, span, aspect, confidence, cue, base) {
     const cx = (p[11].x + p[12].x) / 2,
       cy = (p[11].y + p[12].y) / 2;
     const unit = span * aspect;
@@ -332,38 +332,53 @@ export class GuardPair {
             .sort((a, b) => b.x - a.x)
         : [];
     const sep = pair.length ? (pair[0].x - pair[1].x) / span : 0;
-    const raised =
+    // The nose often jumps to the lower edge of touching forearms.
+    // Check knuckle height against calibrated shoulders in that case.
+    const tight =
       sep > 0.13 &&
-      sep < 0.96 &&
-      Math.abs(pair[0].y - pair[1].y) < 0.26 * unit &&
+      sep < 0.58 &&
       pair.every(
         (a) =>
-          Math.abs(a.x - cx) < (this.active ? 0.92 : 0.68) * span &&
-          a.y < cy + 0.045 * unit &&
-          a.y - a.knuckle.y > 0.11 * unit &&
-          Math.abs(a.knuckle.y - p[0].y) < (this.active ? 0.53 : 0.415) * unit,
+          Math.abs(a.x - cx) < 0.78 * span &&
+          a.y < base?.y - 0.12 * unit &&
+          a.y > base?.y - 0.85 * unit &&
+          a.y - a.knuckle.y > 0.1 * unit,
       );
+    const raised =
+      tight ||
+      (sep > 0.13 &&
+        sep < 0.96 &&
+        Math.abs(pair[0].y - pair[1].y) < 0.26 * unit &&
+        pair.every(
+          (a) =>
+            Math.abs(a.x - cx) < (this.active ? 0.92 : 0.68) * span &&
+            a.y < cy + 0.14 * unit &&
+            a.y - a.knuckle.y > (cue?.score < 0.18 ? 0.06 : 0.11) * unit &&
+            Math.abs(a.knuckle.y - p[0].y) <
+              (this.active ? 0.53 : 0.415) * unit,
+        ));
     const crossed =
       p[15].visibility >= confidence &&
       p[16].visibility >= confidence &&
       p[16].x - p[15].x > 0.12 * span;
     const departing =
-      crossed ||
-      [0, 1].some((j) => {
-        const w = p[15 + j],
-          e = p[13 + j],
-          s = p[11 + j];
-        return (
-          w.visibility >= confidence &&
-          w.y >= 0 &&
-          w.y <= 1 &&
-          (Math.abs(w.x - cx) > 0.68 * span ||
-            (w.y > cy + 0.18 * unit && e.y < 1) ||
-            (e.y - s.y < 0.22 * unit &&
-              p[14 - j].y - p[12 - j].y > 0.39 * unit &&
-              w.y > p[0].y + 0.04 * unit))
-        );
-      });
+      !(tight && (cue?.score ?? 0) < 0.62) &&
+      (crossed ||
+        [0, 1].some((j) => {
+          const w = p[15 + j],
+            e = p[13 + j],
+            s = p[11 + j];
+          return (
+            w.visibility >= confidence &&
+            w.y >= 0 &&
+            w.y <= 1 &&
+            (Math.abs(w.x - cx) > 0.68 * span ||
+              (w.y > cy + 0.18 * unit && e.y < 1) ||
+              (e.y - s.y < 0.22 * unit &&
+                p[14 - j].y - p[12 - j].y > 0.39 * unit &&
+                w.y > p[0].y + 0.04 * unit))
+          );
+        }));
     const solo =
       h?.length === 1 &&
       Math.abs(age) < 165 &&
@@ -400,6 +415,100 @@ export class GuardPair {
           Math.abs(palm.x - cx) < 0.55 * span
         );
       });
+    // A tight pair can merge into one central landmark. Track a raised
+    // palm plus a neighboring wrist, or a high wrist after a bilateral
+    // occlusion. Do not use a low-motion image alone to start a cover.
+    const central = (v) =>
+      v &&
+      Math.abs(v.x - base?.x) < 0.29 * span &&
+      v.y < base.y - 0.275 * unit &&
+      v.y > base.y - 0.83 * unit;
+    const high = p
+      .slice(15, 17)
+      .find((v) => v.visibility >= confidence && central(v));
+    const obscured = p
+      .slice(15, 17)
+      .every((v) => v.y > 1 || v.visibility < confidence);
+    const calm = (cue?.score ?? 0) < 0.45;
+    if (obscured) this.missing = t;
+    const palm = solo && central(h[0][0]) ? h[0][0] : null;
+    const low = p
+      .slice(15, 17)
+      .some(
+        (v) => v.visibility >= confidence && v.y < 1 && v.y > cy + 0.18 * unit,
+      );
+    const lifted = p
+      .slice(15, 17)
+      .find(
+        (v) =>
+          v.visibility >= confidence &&
+          Math.abs(v.x - base?.x) < 0.27 * span &&
+          v.y < base.y - 0.14 * unit &&
+          v.y > base.y - 0.72 * unit,
+      );
+    const returning =
+      lifted &&
+      t - this.missing < 310 &&
+      p[0].y < base.head + 0.06 * unit &&
+      (calm || cue?.front < 0.82);
+    // Bridge a momentary bad skeleton only when the image is stable
+    // or the user is leaning behind the last confirmed pair.
+    const stationary = cue?.score < 0.14 && t - this.seen < 245;
+    const leaning =
+      Math.abs(p[0].x - base?.x) > 0.32 * span &&
+      (cue?.score ?? 1) < 0.62 &&
+      t - this.seen < 950 &&
+      this.points &&
+      this.points[0].x - this.points[1].x < 0.37;
+    if (
+      this.active &&
+      !pair.length &&
+      (stationary || leaning) &&
+      !p.slice(15, 17).every((v) => v.y < 1 && v.y > cy + 0.14 * unit)
+    ) {
+      this.raised = true;
+      return this.points;
+    }
+    const converging =
+      palm &&
+      cue?.score < 0.52 &&
+      p.slice(15, 17).some((v) => v.y > 1) &&
+      p
+        .slice(15, 17)
+        .some(
+          (v) =>
+            v.y < cy &&
+            Math.abs(v.x - palm.x) < 0.45 * span &&
+            Math.abs(v.y - palm.y) < 0.2 * unit,
+        );
+    const cluster =
+      !pair.length &&
+      !low &&
+      base &&
+      (converging ||
+        returning ||
+        (high && t - this.missing < 285 && (calm || cue?.front < 0.85)) ||
+        (palm &&
+          calm &&
+          (high || this.active || obscured || t - this.missing < 350)) ||
+        (high && calm && this.active && t - this.lastTight < 450));
+    if (cluster) {
+      const v = palm || high || lifted;
+      const y = limit((0.42 * (cy - v.y)) / unit, 0.075, 0.265);
+      if (
+        !this.active ||
+        !this.points ||
+        this.points[0].x - this.points[1].x > 0.215
+      ) {
+        const x = limit((0.42 * (base.x - cx)) / span, -0.14, 0.14);
+        this.points = [new V(x + 0.09, y, 0.27), new V(x - 0.09, y, 0.27)];
+      }
+      this.start ??= t;
+      this.seen = t;
+      this.lastTight = t;
+      this.active = this.raised = true;
+      return this.points;
+    }
     if (adjacent && !departing) {
       const x =
         (0.42 * ((p[15].y > 1 ? p[16] : p[15]).x + h[0][0].x - 2 * cx)) /

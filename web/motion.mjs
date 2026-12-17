@@ -177,7 +177,7 @@ export class Motion {
     if (closeSide >= 0) this.pair = new GuardPair();
     const anchors =
       opt.upper && valid(p, 0, c)
-        ? this.pair.update(t, p, h, handAge, b.span, opt.aspect, c)
+        ? this.pair.update(t, p, h, handAge, b.span, opt.aspect, c, cue, b)
         : null;
     let covered = !!anchors && !close.some(Boolean);
     const palms =
@@ -408,12 +408,26 @@ export class Motion {
     });
     // The fist can hide the shoulder line or flip the model's left/right
     // assignment. Keep the last reliable torso for this brief occlusion.
-    if (
+    const reversed =
+      opt.upper &&
       !reset &&
-      close.some(Boolean) &&
-      (p[11].x - p[12].x < 0.55 * b.span || q[11].x <= q[12].x)
-    ) {
+      (this.lens.ambiguous || q[11].x <= q[12].x || p[11].x < p[12].x);
+    if (!reset && (close.some(Boolean) || reversed)) {
       for (let i = 0; i <= 12; i++) q[i] = this.prev[i].clone();
+    }
+    // A covered face can collapse the shoulder span. Keep the previous
+    // orientation while allowing the torso to translate with a slip.
+    if (covered && !reset && !reversed) {
+      const shoulder = mid(q[11], q[12]);
+      const last = mid(this.prev[11], this.prev[12]);
+      const blend = smooth(dt, Math.max(60, opt.ms));
+      const width = q[11].x - q[12].x;
+      const offset = this.prev[11].clone().sub(last);
+      if (width > 0.24) offset.lerp(q[11].clone().sub(shoulder), blend);
+      const stable = last.lerp(shoulder, blend);
+      q[11] = stable.clone().add(offset);
+      q[12] = stable.clone().sub(offset);
+      for (let i = 0; i <= 10; i++) q[i].lerp(this.prev[i], 1 - blend);
     }
     this.prev = q.map((v) => v.clone());
     const chest = mid(q[11], q[12]);
@@ -501,10 +515,17 @@ export class Motion {
         }
         this.traces[j] = [];
       }
+      if (reversed && !close.some(Boolean) && this.limbs[j]) {
+        target.copy(a).add(this.limbs[j].hand);
+        q[i + 2] = a.clone().add(this.limbs[j].elbow);
+        estimated[j] = true;
+        this.traces[j] = [];
+      }
       if (
         close[1 - j] &&
-        (target.z - chest.z > 0.42 ||
-          target.z < chest.z + 0.06 ||
+        (target.z - chest.z > 0.38 ||
+          target.z < chest.z + 0.16 ||
+          target.y < chest.y - 0.03 ||
           (target.x - chest.x) * s < 0 ||
           !wristOK(j))
       ) {
@@ -540,6 +561,26 @@ export class Motion {
         }
         target.copy(a).add(this.lens.target);
         q[i + 2] = a.clone().add(new V(0.055 * s, -0.07, len * 0.47));
+        this.traces[j] = [];
+        estimated[j] = true;
+      }
+      // Ease an occluded wrist back toward a bent guard as soon as
+      // the optical extension expires. Release to a measured hand.
+      const returning =
+        t - this.lens.last[j] < 490 &&
+        !close.some(Boolean) &&
+        !covered &&
+        !recovered[j] &&
+        (!wristOK(j) ||
+          outside ||
+          reversed ||
+          (target.z - chest.z > 0.44 && !elbowOK));
+      if (returning && this.limbs[j]) {
+        target
+          .copy(a)
+          .add(this.limbs[j].hand)
+          .lerp(chest.clone().add(new V(s * 0.14, 0.07, 0.28)), smooth(dt, 64));
+        q[i + 2] = a.clone().add(new V(s * 0.04, -0.23, 0.09));
         this.traces[j] = [];
         estimated[j] = true;
       }
@@ -691,7 +732,13 @@ export class Motion {
       )
         kind = "";
       if (closeSide === j) kind = "straight";
-      else if (close.some(Boolean) || t - this.lens.last[j] < 350) kind = "";
+      else if (
+        reversed ||
+        close.some(Boolean) ||
+        t - Math.max(...this.lens.last) < 325 ||
+        t - this.lens.last[j] < 420
+      )
+        kind = "";
       if (kind) {
         this.fired[j] = t;
         const axis =
@@ -738,7 +785,7 @@ export class Motion {
     if (covered) {
       this.guard = "High guard";
       this.guardTime = t;
-    } else if (hit || extended) this.guard = "";
+    } else if (hit || extended || close.some(Boolean)) this.guard = "";
     else if (observedGuard) {
       this.guard = observedGuard;
       this.guardTime = t;
@@ -772,6 +819,7 @@ export class Motion {
           : lateral
             ? direction
             : "";
+    if (close.some(Boolean) || reversed) this.dodge = "";
     const defense = this.dodge || guardLabel || "Neutral";
     if (reset) this.until = 0;
     if (hit) {

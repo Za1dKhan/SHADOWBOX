@@ -253,7 +253,7 @@ export function stage(canvas) {
     pitch = i === 3 ? 0.19 : 0.075;
     radius = [3.85, 3.85, 3.85, 2.16, 3.4][i];
   }
-  function draw({ q, chest, pelvis, covered }, bones) {
+  function draw({ q, chest, pelvis, covered, estimated }, bones) {
     const width = canvas.clientWidth,
       height = canvas.clientHeight;
     if (
@@ -317,7 +317,12 @@ export function stage(canvas) {
       a.glove.position.copy(w);
       const forearm = w.clone().sub(e).normalize();
       const palm = mid(q[17 + j], q[19 + j]).sub(w);
-      if (!covered && palm.length() > 0.02 && palm.length() < 0.25)
+      if (
+        !covered &&
+        !estimated?.[j] &&
+        palm.length() > 0.02 &&
+        palm.length() < 0.25
+      )
         forearm.lerp(palm.normalize(), 0.31).normalize();
       a.glove.quaternion.setFromUnitVectors(up, forearm);
       a.thigh(h, k);
