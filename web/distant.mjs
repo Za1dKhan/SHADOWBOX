@@ -1,0 +1,201 @@
+// For a small upper body in frame, shoulder-relative image motion is
+// usually more reliable than changes in monocular wrist depth alone.
+const sat = (x) => Math.max(0, Math.min(1, x));
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+export class Distant {
+  history = [];
+  lastKind = ["", ""];
+  fired = [-Infinity, -Infinity];
+  samples = [];
+  update(p, w, b, o, t) {
+    const u = b.span * o.aspect;
+    const x = (p[11].x + p[12].x) / 2,
+      y = (p[11].y + p[12].y) / 2;
+    const faceX = (p[7].x + p[8].x) / 2,
+      faceY = (p[7].y + p[8].y) / 2;
+    this.start ??= t;
+    // Recenter once after stepping away from the record button. Require
+    // relaxed arms, stable shoulders and an upright, visible head.
+    if (!this.base && t - this.start < 5500) {
+      if (
+        [0, 7, 8, 13, 14].every((i) => (p[i].visibility ?? 1) >= o.conf) &&
+        [15, 16].every(
+          (i) => p[i - 2].y > y + 0.48 * u && p[i].y > y + 0.48 * u,
+        ) &&
+        y - faceY > 0.34 * u &&
+        y - faceY < 0.95 * u
+      ) {
+        this.samples.push({ x, y, faceX, faceY, head: p[0].y, t });
+        this.samples = this.samples.filter((r) => t - r.t < 600);
+        if (
+          t - this.samples[0].t > 360 &&
+          this.samples.length >= 5 &&
+          this.samples.every(
+            (r) =>
+              Math.abs(r.y - y) < 0.06 * u &&
+              Math.abs(r.faceY - faceY) < 0.07 * u &&
+              Math.abs(r.x - x) < 0.08 * b.span,
+          )
+        ) {
+          this.base = {};
+          for (const key of ["x", "y", "faceX", "faceY", "head"])
+            this.base[key] =
+              this.samples.reduce((sum, r) => sum + r[key], 0) /
+              this.samples.length;
+        }
+      } else this.samples = [];
+    }
+    if (this.base) b = { ...b, ...this.base };
+    const face = [7, 8].every((i) => (p[i].visibility ?? 1) >= o.conf);
+    const side =
+        (face ? 0.6 * (faceX - b.faceX) + 0.4 * (x - b.x) : x - b.x) / b.span,
+      down = (face ? 0.7 * (faceY - b.faceY) + 0.3 * (y - b.y) : y - b.y) / u;
+    const duck =
+      down > (this.dodge === "Duck" ? 0.2 : 0.33) && (y - b.y) / u > 0.12;
+    if (duck) this.roll = t;
+    const lateral = Math.abs(side) > (this.dodge?.includes(" ") ? 0.32 : 0.45);
+    this.dodge = lateral
+      ? (side > 0 ? "Left " : "Right ") +
+        (t - this.roll < 550 ? "weave" : "dodge")
+      : duck
+        ? "Duck"
+        : "";
+    const arms = [0, 1].map((j) => {
+      const i = 11 + j,
+        a = p[i],
+        e = p[i + 2],
+        h = p[i + 4],
+        s = j ? -1 : 1;
+      const ext =
+        distance(w[i], w[i + 4]) /
+        Math.max(0.01, distance(w[i], w[i + 2]) + distance(w[i + 2], w[i + 4]));
+      return {
+        flare: (s * (e.x - a.x)) / b.span,
+        drop: (e.y - a.y) / u,
+        height: (a.y - h.y) / u,
+        out: (s * (h.x - a.x)) / b.span,
+        ext,
+        depth: w[i].z - w[i + 4].z,
+        ok: [e, h].every((v) => (v.visibility ?? 1) > 0.32),
+      };
+    });
+    this.history = this.history.filter((r) => t - r.t <= 330);
+    const gap = (p[15].x - p[16].x) / b.span;
+    const high = arms.map((a) => a.ok && a.height > 0.015 && a.out < 0.17);
+    let guard = high.every(Boolean)
+      ? gap < -0.12
+        ? "Cross guard"
+        : "High guard"
+      : high[0]
+        ? "Left cover"
+        : high[1]
+          ? "Right cover"
+          : arms.every(
+                (a) => a.ok && a.height > -0.59 && a.height < 0 && a.out < 0.18,
+              )
+            ? "Low guard"
+            : "";
+    for (let j = 0; j < 2; j++) {
+      const a = arms[j],
+        other = arms[1 - j],
+        past = this.history
+          .filter((r) => r.t > this.fired[j] && r.arms[j].ok)
+          .map((r) => r.arms[j]);
+      const rise = Math.max(0, ...past.map((r) => r.drop - a.drop));
+      // Do not interpret a simultaneous two-hand lift from rest as a wind-up.
+      const loaded = this.history
+        .filter(
+          (r) =>
+            r.t > this.fired[j] && r.arms[j].ok && r.arms[1 - j].height > -0.6,
+        )
+        .map((r) => r.arms[j]);
+      const upper = loaded.some(
+        (r) =>
+          r.height < -0.705 &&
+          a.height - r.height > 0.87 &&
+          r.out < 0.26 &&
+          r.depth > 0.08,
+      );
+      const sweep =
+        past.some((r) => r.out > 0.33 && r.depth > 0.12 && r.height < 0.24) &&
+        a.out < 0.31;
+      const hook =
+        sweep ||
+        (a.height > 0.65 &&
+          a.drop < -0.12 &&
+          a.flare < 0.22 &&
+          a.ext > 0.93 &&
+          past.some((r) => r.flare > 0.37)) ||
+        a.drop < -0.32 ||
+        (a.height > 0.69 && a.flare > 0.45);
+      const low =
+        a.height < -0.17 &&
+        a.height > -0.86 &&
+        a.ext > 0.855 &&
+        a.depth > 0.24 &&
+        (rise > 0.096 ||
+          (a.depth > 0.26 &&
+            a.out < -0.21 &&
+            a.height < -0.56 &&
+            past.some((r) => r.height > -0.4))) &&
+        past.some((r) => r.height > -0.25 || r.ext < 0.78) &&
+        a.out < 0.06 &&
+        other.drop > 0.63;
+      const forward =
+        (a.drop < 0.26 || (a.drop < 0.32 && (upper || a.flare < 0.12))) &&
+        a.height > -0.1 &&
+        rise > 0.19 &&
+        other.drop > 0.43 &&
+        (a.flare < 0.59 || (sweep && a.drop < 0));
+      // Demand an actual return before a second same-hand strike.
+      const rearmed =
+        t - this.fired[j] > 460 ||
+        past.some((r) => r.drop > 0.28) ||
+        past.some(
+          (r) => r.drop > a.drop + 0.28 && r.height < 0.19 && r.ext < 0.74,
+        );
+      const active = t - this.fired[j] < 175;
+      if (
+        rearmed &&
+        a.ok &&
+        !duck &&
+        (!lateral || a.drop < 0.1 || a.height > 0.34) &&
+        t - this.start > 350 &&
+        t - this.fired[j] > (this.lastKind[j] === "straight" ? 228 : 380) &&
+        a.out < 0.33 &&
+        (forward || low) &&
+        (other.drop - a.drop > 0.29 || low) &&
+        !(high.every(Boolean) && gap < 0.45 && other.drop < 0.57)
+      ) {
+        a.kind = low
+          ? "straight"
+          : hook && a.flare > 0.49
+            ? "hook"
+            : upper
+              ? "uppercut"
+              : hook
+                ? "hook"
+                : "straight";
+        this.fired[j] = t;
+        this.lastKind[j] = a.kind;
+      }
+      const moving = a.kind || active;
+      if (moving) guard = "";
+      // Continuous extension between events follows the measured elbow.
+      const drive = sat((0.66 - a.drop) / 0.52) * sat((0.26 - a.out) / 0.22);
+      a.reach =
+        moving && this.lastKind[j] === "straight"
+          ? Math.max(a.kind ? 1 : 0, drive)
+          : drive * sat((a.ext - 0.73) / 0.16);
+      if (moving && this.lastKind[j] !== "straight") a.reach = 0.37;
+      if (gap < 0.48 && high.every(Boolean) && !moving) a.reach = 0;
+    }
+    this.history.push({ arms, t });
+    return {
+      arms,
+      guard,
+      dodge: this.base || t - this.start > 2100 ? this.dodge : "",
+      base: b,
+    };
+  }
+}

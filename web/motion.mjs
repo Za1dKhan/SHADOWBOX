@@ -1,3 +1,4 @@
+import { Distant } from "./distant.mjs";
 import { Cropped } from "./cropped.mjs";
 import { Gestures } from "./gestures.mjs";
 import { LensJab } from "./approach.mjs";
@@ -208,6 +209,21 @@ export class Motion {
       this.seen = [-Infinity, -Infinity];
       this.wristSeen = [-Infinity, -Infinity];
     }
+    if (reset) {
+      const neutral = this.distant?.base;
+      this.distant = new Distant();
+      this.distant.base = neutral;
+    }
+    const far =
+      opt.upper &&
+      !cropped &&
+      b.y > 0.33 &&
+      b.span < 0.215 &&
+      b.y + 0.55 * b.span * opt.aspect < 1 &&
+      Number.isFinite(b.faceY)
+        ? this.distant.update(p, w, b, opt, t)
+        : null;
+    if (far) b = far.base;
     // Verify two distinct hands beside the face across independent hand frames.
     // A single stale hand packet must never override a fast reach.
     const unit = b.span * opt.aspect;
@@ -216,7 +232,7 @@ export class Motion {
       : null;
     if (!missing) this.source = { p, w, t, guard: view?.guard };
     const g =
-      opt.upper && !cropped
+      opt.upper && !cropped && !far
         ? this.gestures.update({ p, h, t, handAge, cue }, b, opt.aspect)
         : null;
     const suppressed =
@@ -230,7 +246,7 @@ export class Motion {
       ? view.kind === "straight"
         ? view.event
         : -1
-      : opt.upper
+      : opt.upper && !far
         ? this.lens.update(
             t,
             p,
@@ -868,6 +884,39 @@ export class Motion {
           estimated[j] = true;
         }
       }
+      // Keep the camera plane independent of monocular depth noise.
+      // If the wrist leaves frame, retain the existing edge prediction.
+      if (far && far.arms[j].ok && !outside) {
+        const arm = far.arms[j];
+        const offset = new V(
+          s * arm.out * 0.42,
+          arm.height * 0.42,
+          0.22 + arm.reach * (len * 0.98 - 0.22),
+        );
+        if (arm.height > 0 && arm.drop > 0)
+          offset.y += Math.min(0.047, arm.height * 0.42, arm.drop * 0.24);
+        if (arm.height < -0.83) offset.z = 0.1;
+        if (Math.abs(arm.out) > 0.7) offset.z = 0.08;
+        offset.multiplyScalar(gain);
+        if (!reset && this.limbs[j] && !arm.kind) {
+          const last = this.limbs[j].hand;
+          const travel = last.distanceTo(offset);
+          offset.lerp(
+            last,
+            (1 - smooth(dt, opt.ms * 1.6)) * clamp(1 - travel / 0.15, 0, 1),
+          );
+        }
+        target.copy(a).add(offset);
+        q[i + 2] = a
+          .clone()
+          .add(
+            new V(
+              ((p[i + 2].x - p[i].x) * 0.42) / b.span,
+              -arm.drop * 0.42,
+              0.13 + 0.13 * arm.reach,
+            ),
+          );
+      }
       [q[i + 2], q[i + 4]] = ik(a, q[i + 2], target, len * 0.52, len * 0.48);
       const e = q[i + 2],
         hand = q[i + 4];
@@ -1027,6 +1076,7 @@ export class Motion {
           kind = "straight";
         if (g.arc[j] && t - this.fired[j] > 500) kind = g.arc[j];
       }
+      if (far) kind = far.arms[j].kind || "";
       if (view) kind = view.event === j ? view.kind : "";
       if (kind) {
         this.fired[j] = t;
@@ -1092,6 +1142,10 @@ export class Motion {
         this.guard === "High guard" &&
         (view.tight || Math.abs(p[15].x - p[16].x) < 0.47 * b.span);
     }
+    if (far) {
+      this.guard = far.guard;
+      covered = far.guard === "High guard";
+    }
     const guardLabel = this.guard;
 
     // Use calibrated camera distances, independent of avatar movement gain.
@@ -1143,6 +1197,7 @@ export class Motion {
       else if (t < this.weave && slipping && this.dodge)
         this.dodge = side > 0 ? "Left weave" : "Right weave";
     }
+    if (far) this.dodge = far.dodge;
     const defense = this.dodge || guardLabel || "Neutral";
     if (reset) this.until = 0;
     if (hit) {
