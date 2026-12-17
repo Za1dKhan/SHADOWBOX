@@ -243,3 +243,16 @@ test("Moderate lens approach requires elbow drive and support", () => {
     assert.equal(run(f).strike, drive ? "Left straight" : "");
   }
 });
+
+test("Visible shoulders allow a dip behind a steady raised block", () => {
+  const run = stream();
+  for (let i = 0; i < 8; i++) {
+    const f = frame(i * 70);
+    f.h = [hand(0.55, 0.46), hand(0.45, 0.46)];
+    if (i >= 5) {
+      f.p[0].y += 0.06;
+      for (const j of [7, 8]) f.p[j].y += 0.06;
+    }
+    assert.equal(run(f).dodge, i >= 5 ? "Duck" : "");
+  }
+});

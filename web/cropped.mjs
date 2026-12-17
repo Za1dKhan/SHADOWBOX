@@ -151,8 +151,32 @@ export class Cropped {
       (this.history.filter((r) => r.elevated).length >= 2 ||
         (span < 0.21 && palms.some((a) => a.y > 0.63))) &&
       (up || this.history.some((r) => r.up || r.tight))
-    )
+    ) {
+      this.dipStart = t;
       this.dipUntil = t + 340;
+    }
+    // A compact high guard can leave both shoulders visible. Confirm
+    // downward face travel behind the wrists, or sustain an existing dip
+    // during a brief recovery of the estimated shoulder width.
+    if (
+      tight &&
+      pair &&
+      !crossing &&
+      !missing &&
+      palms.every((a) => a.y > 0.34)
+    ) {
+      const ears = (p[7].y + p[8].y) / 2;
+      const descending =
+        palms.every((a) => a.y > 0.6) &&
+        p[0].y > b.head + 0.055 * u &&
+        ears > b.faceY + 0.023 * u &&
+        this.history.some((r) => r.elevated && ears - r.ears > 0.04 * u);
+      if (
+        descending ||
+        (t < this.dipUntil && span < 0.55 && t - this.dipStart < 850)
+      )
+        this.dipUntil = t + 220;
+    }
     if (pair && palms.every((a) => a.y < 0.17)) this.dipUntil = -Infinity;
     const duck = t < this.dipUntil && !crossing;
     const bothLow = w.every((v) => v.y > 1.08);
@@ -597,6 +621,7 @@ export class Cropped {
       w,
       palms,
       held,
+      ears: (p[7].y + p[8].y) / 2,
       elevated: tight && pair && palms.every((a) => a.y > 0.36),
       front,
       up,
