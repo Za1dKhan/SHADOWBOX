@@ -1,0 +1,113 @@
+// The camera moves away from the exercise after a gap at 135 s.
+// Exclude the frozen landmarks from motion scoring.
+export const partial = [
+  [
+    "Baseline",
+    0,
+    10,
+    "",
+    [],
+    [
+      [2, 5, "Still"],
+      [7, 9, "High guard"],
+    ],
+  ],
+  [
+    "Arm circles",
+    10,
+    20,
+    "",
+    [],
+    [
+      [11.48, 11.8, "L"],
+      [15.75, 16, "R"],
+    ],
+  ],
+  [
+    "Two-hand reach",
+    20,
+    31,
+    "",
+    [],
+    [
+      [21.5, 22.5, "Reach"],
+      [29, 30, "Reach"],
+    ],
+  ],
+  ["Left jabs", 31, 35, "Ls Ls Ls Ls", [31.61, 32.18, 33.19, 33.53]],
+  [
+    "Right straights",
+    35,
+    40,
+    "Rs Rs Rs Rs Rs Rs",
+    [35.92, 36.25, 37.1, 37.44, 38.18, 38.58],
+  ],
+  ["Left series", 40, 45, "Ls Ls Ls", [42.07, 43.14, 43.48]],
+  ["Right series", 45, 50, "Rs Rs Rs Rs", [45.83, 46.18, 47.06, 47.45]],
+  ["Hooks", 50, 56, "Lh Rh Lh Rh", [51.59, 52.79, 54.05, 54.84]],
+  ["Uppercuts", 56, 61, "Lu Ru Lu Ru", [56.63, 57.42, 58.4, 59.1]],
+  ["Body shots", 61, 65, "L R L R", [61.63, 62.24, 62.97, 63.5]],
+  ["Feints", 65, 70, "L", [66.7]],
+  [
+    "Guard changes",
+    70,
+    90,
+    "",
+    [],
+    [
+      [71, 75, "High guard"],
+      [77.35, 77.75, "High guard"],
+      [82, 85, "Low guard"],
+      [87.8, 88.9, "Right cover"],
+    ],
+  ],
+  [
+    "Overlap and release",
+    90,
+    100,
+    "",
+    [],
+    [
+      [91.3, 91.7, "Cross guard"],
+      [92.95, 93.35, "Cross guard"],
+      [96, 97, "Down"],
+    ],
+  ],
+  [
+    "Edge reaches",
+    100,
+    110,
+    "",
+    [],
+    [
+      [101.4, 101.8, "Left edge"],
+      [105.95, 106.3, "Right edge"],
+    ],
+  ],
+  [
+    "Head and torso",
+    110,
+    125,
+    "",
+    [],
+    [
+      [111, 114, "Still"],
+      [117.3, 117.9, "Left dodge"],
+      [121.35, 121.55, "Duck"],
+      [122.6, 122.83, "Duck"],
+    ],
+  ],
+  [
+    "Guarded defense",
+    125,
+    135,
+    "",
+    [],
+    [
+      [127.3, 127.65, "Left dodge"],
+      [128.4, 128.8, "Right dodge"],
+      [131.94, 132.17, "Duck"],
+      [133.44, 133.64, "Duck"],
+    ],
+  ],
+];

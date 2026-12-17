@@ -905,7 +905,7 @@ export class Motion {
             last,
             (1 - smooth(dt, opt.ms * 1.6)) *
               clamp(
-                1 - Math.max(travel / 0.105, (travel * 1000) / dt / 1.45),
+                1 - Math.max(travel / 0.065, (travel * 1000) / dt / 0.92),
                 0,
                 1,
               ),

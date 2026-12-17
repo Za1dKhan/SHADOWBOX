@@ -27,7 +27,9 @@ try {
     "WebGL 2 unavailable. Enable graphics acceleration in Chrome or Edge and restart.";
   throw e;
 }
-const trial = trialController(),
+const trial = trialController();
+let generation = 0,
+  lastRestart = -Infinity,
   input = document.createElement("canvas");
 const opt = { aspect: 16 / 9 };
 let mode = "idle",
@@ -369,80 +371,116 @@ async function live(force = false) {
     opt.aspect = video.videoWidth / video.videoHeight;
     message = "Loading local pose and hand models…";
     show();
-    worker = new Worker("vision.js");
-    // Hand inference is optional. Never hold a body update while waiting for fingers.
-    handWorker = new Worker("vision.js");
-    handWorker.onmessage = ({ data }) => {
-      if (token !== session) return;
-      if (data.error) {
-        console.warn(data.error);
-        $("fingers").checked = opt.fingers = false;
-        return;
-      }
-      if (data.h)
-        latestHands = {
-          t: data.t,
-          h: data.h.map((hand) => restore(hand, data.box)),
-        };
-      handReady = true;
-    };
-    handWorker.postMessage({ init: true, hand: true });
-    worker.onerror = (e) => {
-      if (token === session)
-        stop(e.message || "Vision worker failed. Check browser console.");
-    };
-    worker.onmessage = ({ data }) => {
-      if (token !== session) return;
-      if (data.error) {
-        stop(data.error);
-        return;
-      }
-      if (data.ready) {
-        mode = "live";
-        ready = true;
-        frameTime = -1;
-        last = performance.now();
-        $("live").textContent = "Restart camera";
-        base = JSON.parse(localStorage.getItem(key()) || "null");
-        if (force || !base) calibrate();
-        else if (opt.upper) neutralHold = { samples: [] };
-        return;
-      }
-      busy = false;
-      lat = performance.now() - data.t;
-      data.p = restore(data.p, data.box);
-      if (
-        !data.p ||
-        [0, 11, 12, 13, 14, 15, 16].some((i) => !valid(data.p, i, opt.conf))
-      ) {
-        if (data.box?.w < 0.999 && !data.p) wideUntil = Infinity;
-        else wideUntil = Math.max(wideUntil, data.t + 900);
-      }
-      data.handAge = latestHands ? data.t - latestHands.t : Infinity;
-      data.h =
-        opt.fingers && latestHands && Math.abs(latestHands.t - data.t) < 180
-          ? latestHands.h
-          : [];
-      if (!paused && lat < 400) receive(data);
-      // If a newer frame arrived during inference, skip waiting for the next draw.
-      if (!paused && video.readyState >= 2 && frameTime !== video.currentTime)
-        setTimeout(() => {
-          if (
-            token === session &&
-            !busy &&
-            !paused &&
-            video.currentTime !== frameTime
-          )
-            capture();
-        }, 0);
-    };
-    worker.postMessage({ init: true, full: opt.full });
+    startWorkers(token, force);
   } catch (e) {
     if (token === session)
       stop(e.name + " · " + e.message + " Try another camera or Simulate.");
   }
 }
+function startWorkers(token, force, recovering = false) {
+  const id = ++generation;
+  worker = new Worker("vision.js");
+  // Hand inference is optional. Never hold a body update while waiting for fingers.
+  handWorker = new Worker("vision.js");
+  handWorker.onmessage = ({ data }) => {
+    if (token !== session || generation !== id) return;
+    if (data.error) {
+      console.warn(data.error);
+      $("fingers").checked = opt.fingers = false;
+      return;
+    }
+    if (data.h)
+      latestHands = {
+        t: data.t,
+        h: data.h.map((hand) => restore(hand, data.box)),
+      };
+    handReady = true;
+  };
+  handWorker.postMessage({ init: true, hand: true });
+  worker.onerror = (e) => {
+    if (token === session && generation === id)
+      stop(e.message || "Vision worker failed. Check browser console.");
+  };
+  worker.onmessage = ({ data }) => {
+    if (token !== session || generation !== id) return;
+    if (data.error) {
+      stop(data.error);
+      return;
+    }
+    if (data.ready) {
+      mode = "live";
+      ready = true;
+      frameTime = -1;
+      last = performance.now();
+      $("live").textContent = "Restart camera";
+      if (recovering) {
+        message = "Reacquiring motion…";
+        return;
+      }
+      base = JSON.parse(localStorage.getItem(key()) || "null");
+      if (force || !base) calibrate();
+      else if (opt.upper) neutralHold = { samples: [] };
+      return;
+    }
+    busy = false;
+    lat = performance.now() - data.t;
+    if (lat > 1800 && !paused) {
+      restartTracking();
+      return;
+    }
+    data.p = restore(data.p, data.box);
+    if (
+      !data.p ||
+      [0, 11, 12, 13, 14, 15, 16].some((i) => !valid(data.p, i, opt.conf))
+    ) {
+      if (data.box?.w < 0.999 && !data.p) wideUntil = Infinity;
+      else wideUntil = Math.max(wideUntil, data.t + 900);
+    }
+    data.handAge = latestHands ? data.t - latestHands.t : Infinity;
+    data.h =
+      opt.fingers && latestHands && Math.abs(latestHands.t - data.t) < 180
+        ? latestHands.h
+        : [];
+    if (!paused && lat < 400) receive(data);
+    // If a newer frame arrived during inference, skip waiting for the next draw.
+    if (!paused && video.readyState >= 2 && frameTime !== video.currentTime)
+      setTimeout(() => {
+        if (
+          token === session &&
+          generation === id &&
+          !busy &&
+          !paused &&
+          video.currentTime !== frameTime
+        )
+          capture();
+      }, 0);
+  };
+  worker.postMessage({ init: true, full: opt.full });
+}
+// A GPU reset can leave the inference workers processing the last good
+// texture. Rebuild both pipelines without closing the camera or trial.
+function restartTracking() {
+  if (mode !== "live" || !ready || performance.now() - lastRestart < 5000)
+    return;
+  lastRestart = performance.now();
+  ready = busy = handReady = false;
+  latestHands = null;
+  worker?.terminate();
+  handWorker?.terminate();
+  input = document.createElement("canvas");
+  input.getContext("2d", { willReadFrequently: true });
+  wideUntil = performance.now() + 1000;
+  message = "Restoring tracking…";
+  show();
+  try {
+    startWorkers(session, false, true);
+  } catch (e) {
+    stop(String(e));
+  }
+}
+$("ring").addEventListener("webglcontextlost", restartTracking);
 async function capture() {
+  const id = generation;
   busy = true;
   const token = session,
     t = performance.now();
@@ -487,7 +525,7 @@ async function capture() {
             resizeHeight: Math.round((width * h) / w),
             resizeQuality: "low",
           });
-    if (token !== session) {
+    if (token !== session || generation !== id) {
       frame.close();
       return;
     }
@@ -497,7 +535,7 @@ async function capture() {
     }
     worker.postMessage({ frame, t, box }, [frame]);
   } catch (e) {
-    if (token === session) stop(String(e));
+    if (token === session && generation === id) stop(String(e));
   }
 }
 function loop(t) {
@@ -511,6 +549,15 @@ function loop(t) {
   }
   if (mode === "demo" && t - last >= 32) receive(demo(t));
   if (mode === "live" && ready) {
+    if (
+      busy &&
+      t - last > 1800 &&
+      video.readyState >= 2 &&
+      frameTime !== video.currentTime
+    ) {
+      restartTracking();
+      return;
+    }
     if (!busy && video.readyState >= 2 && frameTime !== video.currentTime)
       capture();
     if (t - last > 850 && message !== "Waiting for fresh frames…") {

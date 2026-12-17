@@ -22,6 +22,22 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as api:
     page.goto('http://127.0.0.1:8765/')
     page.click('#demo')
     page.wait_for_function("document.querySelector('#status').textContent==='SIMULATED'")
+    # Simulate a GPU reset and verify continued output and restoration.
+    can_reset = page.evaluate("""() => {
+        const gl=document.querySelector('#ring').getContext('webgl2')
+        window.resetGL=gl?.getExtension('WEBGL_lose_context')
+        return !!window.resetGL
+    }""")
+    if can_reset:
+        page.evaluate("resetGL.loseContext()")
+        page.wait_for_function("""() => {
+            const backup=document.querySelector('#ring').nextElementSibling
+            return !backup.hidden && backup.getContext('2d').getImageData(5,400,1,1).data[2]>50
+        }""")
+        page.wait_for_timeout(350)
+        page.evaluate("resetGL.restoreContext()")
+        page.wait_for_function("document.querySelector('#ring').nextElementSibling.hidden")
+        print('PASS: GPU loss and recovery', flush=True)
     with page.expect_popup() as window:
         page.click('#debug')
     window.value.wait_for_selector('#feed')
@@ -33,7 +49,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as api:
       window.Worker=class {
         terminate(){}
         postMessage({init,hand,t,frame}){
-          if(init){this.hand=hand;setTimeout(()=>this.onmessage({data:{ready:true}}),5);return}
+          if(init){if(!hand)window.starts=(window.starts||0)+1;this.hand=hand;setTimeout(()=>this.onmessage({data:{ready:true}}),5);return}
           if(this.hand){this.onmessage({data:{h:[],t}});return}
           frame.close()
           const d=demo(2356);d.t=t
@@ -54,6 +70,17 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as api:
     page.click('#trial')
 
     page.wait_for_timeout(1300)
+    if can_reset:
+        page.evaluate("""() => {
+          window.beforeReset=window.starts
+          window.secondLoss=document.querySelector('#ring').getContext('webgl2').getExtension('WEBGL_lose_context')
+          secondLoss.loseContext()
+        }""")
+        page.wait_for_function("window.starts>window.beforeReset")
+        page.wait_for_timeout(450)
+        page.evaluate("secondLoss.restoreContext()")
+        page.wait_for_function("document.querySelector('#ring').nextElementSibling.hidden")
+        print("PASS: restarted tracking inside trial",flush=True)
     page.evaluate('window.lost=true')
     page.wait_for_function("document.querySelector('#state').textContent==='Tracking lost'")
     page.evaluate('window.lost=false')

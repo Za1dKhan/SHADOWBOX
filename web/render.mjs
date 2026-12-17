@@ -269,6 +269,8 @@ export function stage(canvas) {
   const sample = document.createElement("canvas");
   sample.width = sample.height = 12;
   const check = sample.getContext("2d", { willReadFrequently: true });
+  let lastWidth = 800,
+    lastHeight = 560;
   let lost = false,
     frame = 0;
   canvas.addEventListener("webglcontextlost", (e) => {
@@ -283,30 +285,59 @@ export function stage(canvas) {
     backup.hidden = false;
     ink2.fillStyle = "#0a1221";
     ink2.fillRect(0, 0, 800, 560);
-    const point = (i) => [400 - 255 * q[i].x, 525 - 255 * q[i].y];
-    ink2.lineCap = "round";
-    for (const [a, b] of pairs) {
-      ink2.strokeStyle = "#88a1bb";
-      ink2.lineWidth = 14;
-      ink2.beginPath();
-      ink2.moveTo(...point(a));
-      ink2.lineTo(...point(b));
-      ink2.stroke();
+    // Keep the same joints and glove depth cues during a GPU reset.
+    const ctx = ink2,
+      point = (i) => [400 - 255 * q[i].x, 525 - 255 * q[i].y];
+    const line = (a, b, width, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(...point(a));
+      ctx.lineTo(...point(b));
+      ctx.stroke();
+    };
+    const disk = (x, y, r, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, 2 * pi);
+      ctx.fill();
+    };
+    ctx.lineCap = "round";
+    ctx.fillStyle = "#162a42";
+    ctx.fillRect(0, 380, 800, 180);
+    for (const y of [200, 270, 340]) {
+      ctx.fillStyle = "#325a70";
+      ctx.fillRect(0, y, 800, 5);
     }
-    for (const i of [0, 15, 16]) {
-      ink2.fillStyle = i === 0 ? "#dae3ef" : i === 15 ? "#52f4cf" : "#407aff";
-      ink2.beginPath();
-      ink2.arc(
-        ...point(i),
-        i === 0 ? 30 : 18 + 16 * clamp(q[i].z, 0, 1),
-        0,
-        2 * Math.PI,
-      );
-      ink2.fill();
+    for (const j of [0, 1]) {
+      line(23 + j, 25 + j, 38, "#243556");
+      line(25 + j, 27 + j, 30, "#1c2844");
+      line(23 + j, 25 + j, 40, "#1d3c91");
+      disk(...point(27 + j), 21, "#275ce1");
     }
-    ink2.font = "bold 16px monospace";
-    ink2.fillStyle = "#fff";
-    ink2.fillText("2D MIRROR   /   Recovering 3D view", 18, 24);
+    ctx.fillStyle = "#133484";
+    ctx.beginPath();
+    for (const i of [11, 12, 24, 23]) ctx.lineTo(...point(i));
+    ctx.closePath();
+    ctx.fill();
+    line(23, 24, 49, "#2658da");
+    line(11, 12, 30, "#1a3061");
+    const [x, y] = point(0);
+    disk(x, y, 36, "#ad6347");
+    disk(x, y - 20, 29, "#161c2e");
+    for (const dx of [-12, 12]) disk(x + dx, y + 6, 3, "#09182b");
+    for (const j of [0, 1].sort((a, b) => q[15 + a].z - q[15 + b].z)) {
+      line(11 + j, 13 + j, 32, "#874832");
+      line(13 + j, 15 + j, 27, "#ba7050");
+      const [gx, gy] = point(15 + j),
+        r = 24 + 20 * clamp(q[15 + j].z, 0, 1);
+      disk(gx, gy, r + 3, "#081a30");
+      disk(gx, gy, r, j ? "#2459ec" : "#00b9b8");
+      disk(gx - r * 0.28, gy - r * 0.34, r * 0.28, j ? "#5987ff" : "#4fe6d8");
+    }
+    ctx.font = "bold 16px monospace";
+    ctx.fillStyle = "#fff";
+    ctx.fillText("2D MIRROR   /   Recovering 3D view", 18, 24);
     return backup;
   }
   function draw(
@@ -318,8 +349,14 @@ export function stage(canvas) {
     const ratio = recording ? 1 : Math.min(devicePixelRatio, 1.6);
     if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
 
-    const width = canvas.clientWidth,
-      height = canvas.clientHeight;
+    // During minimization or a layout change a zero drawing buffer
+    // breaks both projection and recorded frames. Keep the last good size.
+    if (canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+      lastWidth = canvas.clientWidth;
+      lastHeight = canvas.clientHeight;
+    }
+    const width = lastWidth,
+      height = lastHeight;
     if (
       canvas.width !== Math.floor(width * renderer.getPixelRatio()) ||
       canvas.height !== Math.floor(height * renderer.getPixelRatio())

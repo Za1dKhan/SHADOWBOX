@@ -1,3 +1,4 @@
+import { partial } from "./partial.mjs";
 import { standing } from "./standing.mjs";
 // Regression labels for the distant 180-second recording. No prompts
 // or labels are fed into Motion. Use node tools/distance-replay.mjs motion.json
@@ -6,9 +7,14 @@ import { Motion } from "../web/motion.mjs";
 const { rows, settings, profile } = JSON.parse(
   fs.readFileSync(process.argv[2]),
 );
-if (rows.at(-1).t < 179000 || profile.span >= 0.215)
+const early = process.argv.includes("--partial");
+if (early) {
+  const end = rows.findIndex((r) => r.t >= 135000);
+  if (end >= 0) rows.length = end;
+}
+if (rows.at(-1).t < (early ? 134000 : 179000) || profile.span >= 0.215)
   throw Error("Expected the distant trial");
-const groups = process.argv.includes("--standing")
+const fullGroups = process.argv.includes("--standing")
   ? standing
   : [
       [
@@ -145,6 +151,7 @@ const groups = process.argv.includes("--standing")
         ],
       ],
     ];
+const groups = early ? partial : fullGroups;
 function check(a, label) {
   if (!a) return false;
   const { q, chest: c, dodge: d, guardLabel: g } = a;

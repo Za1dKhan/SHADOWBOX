@@ -141,6 +141,16 @@ export class Distant {
           past.some((r) => r.flare > 0.37)) ||
         a.drop < -0.32 ||
         (a.height > 0.69 && a.flare > 0.45);
+      const drivingLow =
+        a.height < -0.32 &&
+        a.height > -0.9 &&
+        a.drop < 0.49 &&
+        rise > 0.34 &&
+        a.ext > 0.85 &&
+        a.depth > 0.18 &&
+        a.depth < 0.25 &&
+        Math.abs(a.out) < 0.23 &&
+        other.drop > 0.65;
       const low =
         a.height < -0.17 &&
         a.height > -1.02 &&
@@ -155,6 +165,21 @@ export class Distant {
         a.out < 0.09 &&
         other.drop > 0.63;
       // Short jabs may reverse before the elbow reaches shoulder height.
+      // Compact first jab: rapid elbow lift from tucked guard with the
+      // opposite elbow still down. Do not promote a small wrist feint.
+      const compact =
+        a.drop > 0.28 &&
+        a.out > -0.11 &&
+        a.out < 0.085 &&
+        other.height < -0.12 &&
+        a.drop < 0.43 &&
+        a.height > 0.055 &&
+        a.height < 0.5 &&
+        Math.abs(a.out) < 0.19 &&
+        other.drop > 0.67 &&
+        a.depth > 0.22 &&
+        a.ext > 0.68 &&
+        past.slice(-2).some((r) => r.drop - a.drop > 0.38 && r.height < -0.12);
       const short =
         past.slice(-2).some((r) => r.drop - a.drop > 0.37) &&
         a.height < 0.4 &&
@@ -166,7 +191,7 @@ export class Distant {
         a.ext > 0.735 &&
         a.depth > 0.23;
       const scoop =
-        vertical && rise > 0.38 && a.drop < 0.5 && other.drop > 0.58;
+        vertical && rise > 0.19 && a.drop < 0.5 && other.drop > 0.58;
       const body =
         a.height < -0.69 &&
         a.height > -1.55 &&
@@ -210,21 +235,58 @@ export class Distant {
           !past.some((r) => r.height < 0)
         ) &&
         rearmed &&
+        !(
+          a.out > 0.12 &&
+          past.some((r) => r.out > 0.48) &&
+          other.drop < 0.62
+        ) &&
+        !(
+          a.out > 0.09 &&
+          a.height > 0.55 &&
+          past.every((r) => r.out > 0.12) &&
+          a.flare < 0.38
+        ) &&
+        !(
+          a.flare > 0.56 &&
+          a.out > 0.08 &&
+          a.depth > 0.2 &&
+          a.ext < 0.78 &&
+          !sweep
+        ) &&
+        !(low && rise < 0.19 && t - this.fired[1 - j] < 280) &&
         a.ok &&
         (!duck || (low && rise > 0.19 && down < 0.5)) &&
-        (!lateral || a.drop < 0.1 || a.height > 0.34 || (low && rise > 0.19)) &&
+        (!lateral ||
+          compact ||
+          (forward && a.ext > 0.8 && a.depth > 0.3 && a.drop < 0.16) ||
+          a.drop < 0.1 ||
+          a.height > 0.34 ||
+          (low && rise > 0.19)) &&
         t - this.start > 350 &&
         t - this.fired[j] > (this.lastKind[j] === "straight" ? 228 : 380) &&
         (a.out < 0.33 ||
           counter ||
           (a.ext > 0.91 && a.depth > 0.36 && a.out < 0.42)) &&
-        (forward || low || short || scoop || counter || body) &&
+        (compact ||
+          drivingLow ||
+          forward ||
+          low ||
+          short ||
+          scoop ||
+          counter ||
+          body) &&
         (other.drop - a.drop > 0.29 || low || body || scoop) &&
         !(high.every(Boolean) && gap < 0.45 && other.drop < 0.57)
       ) {
         a.kind = vertical
           ? "uppercut"
-          : low || body || counter
+          : low ||
+              body ||
+              counter ||
+              drivingLow ||
+              (t - this.fired[j] < 490 &&
+                this.lastKind[j] === "straight" &&
+                !sweep)
             ? "straight"
             : hook && a.flare > 0.49
               ? "hook"
@@ -258,8 +320,53 @@ export class Distant {
         !moving
       )
         a.reach = Math.max(a.reach, sat((a.depth - 0.26) / 0.21));
+      // Render part of a quick probe even when the movement is too
+      // short to score. Return immediately as the elbow comes back.
+      if (
+        !moving &&
+        other.drop > 0.66 &&
+        Math.abs(a.out) < 0.25 &&
+        a.depth > 0.22 &&
+        a.height > -0.16 &&
+        a.drop < 0.7 &&
+        rise > 0.16 &&
+        past.some((r) => a.height - r.height > 0.28)
+      )
+        a.reach = Math.max(a.reach, 0.45 * sat((0.75 - a.drop) / 0.35));
       if (gap < 0.48 && high.every(Boolean) && !moving) a.reach = 0;
     }
+    // When both elbows point forward together, a single foreshortened
+    // forearm can appear bent. Blend toward the shared extension only
+    // while the two measured paths agree. Release on the first divergence.
+    const holding = t - this.sharedAt < 200;
+    if (
+      gap > 0.7 &&
+      arms.every(
+        (a, j) =>
+          a.ok &&
+          t - this.fired[j] > 180 &&
+          a.depth > (holding ? 0.255 : 0.32) &&
+          a.ext > (holding ? 0.725 : 0.75) &&
+          a.drop < 0.43 &&
+          Math.abs(a.out) < 0.32,
+      ) &&
+      Math.abs(arms[0].height - arms[1].height) < 0.26 &&
+      Math.abs(arms[0].drop - arms[1].drop) < 0.24
+    ) {
+      const shared = sat((arms[0].depth + arms[1].depth - 0.53) / 0.34);
+      this.sharedReach = Math.max(
+        shared * 0.9,
+        holding ? this.sharedReach * Math.exp(-(t - this.sharedAt) / 600) : 0,
+      );
+      this.sharedAt = t;
+      const floor = Math.max(
+        this.sharedReach,
+        0.8 * arms[0].reach,
+        0.8 * arms[1].reach,
+      );
+      for (const a of arms) a.reach = Math.max(a.reach, floor);
+      guard = "";
+    } else this.sharedAt = -Infinity;
     this.history.push({ arms, t });
     return {
       arms,
