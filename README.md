@@ -38,9 +38,9 @@ In web/tracking.mjs, the wrist assignment compares predicted paths and elbow dis
 
 In Seated mode a rapid elbow lift on one side helps detect a jab when depth is unreliable. A fresh, unambiguous hand detection can keep a glove raised when the pose model loses a wrist against clothing. Recovered hands alone cannot score a strike. The left glove is turquoise and the right glove is blue. Trial video shows the current action, and motion.json records individual strike events and which wrists were recovered.
 
-## Record a 24-second comparison
+## Record a 40-second comparison
 
-After camera calibration click **Record 24s trial**. Use a plain background and keep other people out of view. The trial switches to mirror view. Follow the six prompts for four seconds each. Stay in the tab and keep the view and settings fixed. Finish early or pause to stop. Review the local side-by-side clip and click **Save trial ZIP** or **Discard**. Discard clears the in-memory review only. A new trial replaces the previous unsaved review.
+After camera calibration click **Record 40s trial**. Use a plain background and keep other people out of view. The trial switches to mirror view. Follow the ten prompts for four seconds each. Stay in the tab and keep the view and settings fixed. Finish early or pause to stop. Review the local side-by-side clip and click **Save trial ZIP** or **Discard**. Discard clears the in-memory review only. A new trial replaces the previous unsaved review.
 
 The ZIP contains comparison.webm (your face, camera surroundings and the rendered boxer, no audio) and motion.json (timestamped detector landmarks, settings, calibration measurements, rig coordinates and diagnostics). Share the ZIP privately only if comfortable. Keep trial files out of Git. You can share just motion.json for landmark analysis without images, but it cannot show what the detector missed.
 

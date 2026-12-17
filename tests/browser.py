@@ -72,6 +72,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as api:
         data=json.loads(trial.read('motion.json'))
         print(data['summary'])
         assert data['summary']['lost'] and data['summary']['paired']
+        assert data['stageMs']==4000 and len(data['prompts'])==10
+        assert all('guard' in r and 'dodge' in r and 'strike' in r for r in data['rows'] if r['status']!='Lost')
         assert all(len(row['q'])==33 for row in data['rows'] if row['status']!='Lost')
     page.click('#discard')
     assert page.locator('#saveTrial').is_hidden()

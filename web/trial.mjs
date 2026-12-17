@@ -1,13 +1,31 @@
 // A trial never leaves the browser. Only a user-initiated download persists it.
 export const prompts = [
-  "Hold still in your normal seated position",
-  "Lift your left hand, then your right",
-  "Bring hands together and separate without crossing",
-  "Cross your wrists slowly and uncross",
-  "Alternate quick reaches and returns",
-  "Move freely, then return to rest",
+  "Center yourself and hold still",
+  "Two left jabs, pause, repeat",
+  "Two right jabs, pause, repeat",
+  "Fast left, right, left, then pause and repeat",
+  "Raise both gloves to your cheeks and hold",
+  "Touch gloves, separate, then lower both",
+  "Slip left, center, right, center",
+  "Duck, return upright, then repeat",
+  "Keep guard up and slip left, then right",
+  "Fast combo, block immediately, then relax",
 ];
-const duration = prompts.length * 4000;
+const stageMs = 4000;
+const duration = prompts.length * stageMs;
+function cueAt(t) {
+  const index = Math.floor(t / stageMs);
+  return (
+    index +
+    1 +
+    "/" +
+    prompts.length +
+    " · " +
+    Math.ceil((stageMs - (t % stageMs)) / 1000) +
+    "s · " +
+    prompts[index]
+  );
+}
 const $ = (id) => document.getElementById(id);
 export function compare(p, q, aspect, confidence) {
   // Align at shoulder center and normalize each image by its own shoulder span.
@@ -114,7 +132,9 @@ export function trialController() {
     ready = false;
   function update() {
     button.disabled = finishing || (!ready && !active);
-    button.textContent = active ? "Finish early" : "Record 24s trial";
+    button.textContent = active
+      ? "Finish early"
+      : "Record " + duration / 1000 + "s trial";
   }
   function clear() {
     for (const [el, prop] of [
@@ -172,7 +192,7 @@ export function trialController() {
           const video = new Blob(chunks, { type: "video/webm" });
           const summary = summarize(rows);
           const json = JSON.stringify(
-            { version: 1, settings, profile, prompts, summary, rows },
+            { version: 2, stageMs, settings, profile, prompts, summary, rows },
             (_, v) =>
               typeof v === "number" ? Math.round(v * 100000) / 100000 : v,
           );
@@ -227,15 +247,11 @@ export function trialController() {
           finish();
           return;
         }
-        cue.textContent =
-          "● REC   " +
-          Math.ceil((duration - t) / 1000) +
-          "s   ·   " +
-          prompts[Math.floor(t / 4000)];
+        cue.textContent = "● REC  " + cueAt(t);
       }, 100),
     };
     cue.hidden = false;
-    cue.textContent = prompts[0];
+    cue.textContent = "● REC  " + cueAt(0);
     report.textContent = "Recording camera and boxer locally · no audio";
     update();
   }
@@ -243,7 +259,7 @@ export function trialController() {
     if (!active || packet.t < active.start || packet.t !== input.time) return;
     const { start, ctx, rows } = active,
       t = Math.round(packet.t - start);
-    const stage = Math.min(prompts.length - 1, Math.floor(t / 4000));
+    const stage = Math.min(prompts.length - 1, Math.floor(t / stageMs));
     const status = pose?.tracking ?? "Lost";
     const gap = compare(packet.p, pose?.q, opt.aspect, opt.conf);
     rows.push({
