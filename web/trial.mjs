@@ -62,6 +62,7 @@ export function summarize(rows) {
     frames: rows.length,
     paired: valid.length,
     lost: rows.filter((r) => r.status === "Lost").length,
+    bridged: rows.filter((r) => r.status === "Estimated").length,
     reassignments: rows.filter((r) => r.status === "Reassigned").length,
     medianWorkerMs: latency[Math.floor(latency.length / 2)] ?? null,
     worstTimeMs: worst?.t ?? null,
@@ -285,6 +286,8 @@ export function trialController() {
             " frames with both wrists · " +
             summary.lost +
             " lost · " +
+            summary.bridged +
+            " estimated · " +
             summary.medianWorkerMs +
             " ms median worker." +
             (worst === null
@@ -353,7 +356,10 @@ export function trialController() {
     if (t >= duration) return;
     const { stage, seconds } = stageAt(t, stageMs, steps.length);
     const status = pose?.tracking ?? "Lost";
-    const gap = compare(packet.p, pose?.q, opt.aspect, opt.conf);
+    const gap =
+      status === "Estimated"
+        ? [null, null]
+        : compare(packet.p, pose?.q, opt.aspect, opt.conf);
     rows.push({
       t,
       stage,

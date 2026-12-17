@@ -1,3 +1,4 @@
+import { Cropped } from "./cropped.mjs";
 import { Gestures } from "./gestures.mjs";
 import { LensJab } from "./approach.mjs";
 import {
@@ -140,7 +141,42 @@ export class Motion {
   }
   update({ p, w, t, h, handAge, cue }, b, opt) {
     const c = opt.conf;
-    if (![11, 12].every((i) => valid(p, i, c))) return null;
+    // A seated user's neutral forearms can be below the bottom border.
+    if (cue) this.lastOptical = t;
+    const cropped =
+      t - this.lastOptical < 900 &&
+      opt.upper &&
+      b.y + 0.32 * b.span * opt.aspect > 1 &&
+      b.head > 0.52;
+    const missing = ![11, 12].every((i) => valid(p, i, c));
+    if (missing) {
+      if (!cropped || !this.source) return null;
+      // A shoulder just below the bottom border can invalidate an otherwise
+      // sound pose. Use this frame's head and hands when both shoulders
+      // remain confident and adjacent to the image. Never refresh the
+      // last fully measured timestamp from a projected sample.
+      const border =
+        w &&
+        valid(p, 0, c) &&
+        [11, 12].every(
+          (i) =>
+            p[i]?.visibility > 0.8 &&
+            p[i].x >= 0 &&
+            p[i].x <= 1 &&
+            p[i].y >= 0 &&
+            p[i].y < 1.04,
+        );
+      const limit = border ? 750 : this.source.guard ? 450 : 150;
+      if (t - this.source.t > limit) return null;
+      if (border)
+        p = p.map((v, i) =>
+          i === 11 || i === 12 ? { ...v, y: Math.min(v.y, 1) } : v,
+        );
+      else {
+        p = this.source.p;
+        w = this.source.w;
+      }
+    }
     const reset = t - this.last > 300,
       dt = reset ? 33 : Math.max(1, t - this.last);
     this.last = t;
@@ -157,6 +193,9 @@ export class Motion {
       this.pair = new GuardPair();
       this.lens = new LensJab();
       this.gestures = new Gestures();
+      this.crop = new Cropped();
+      this.weave = 0;
+      this.duckFrames = 0;
       this.edge = [new EdgeMotion(), new EdgeMotion()];
       this.lostAt = [-Infinity, -Infinity];
       this.cool = [-Infinity, -Infinity];
@@ -172,9 +211,14 @@ export class Motion {
     // Verify two distinct hands beside the face across independent hand frames.
     // A single stale hand packet must never override a fast reach.
     const unit = b.span * opt.aspect;
-    const g = opt.upper
-      ? this.gestures.update({ p, h, t, handAge, cue }, b, opt.aspect)
+    const view = cropped
+      ? this.crop.update({ p, h, t, handAge, cue }, b, opt.aspect, missing)
       : null;
+    if (!missing) this.source = { p, w, t, guard: view?.guard };
+    const g =
+      opt.upper && !cropped
+        ? this.gestures.update({ p, h, t, handAge, cue }, b, opt.aspect)
+        : null;
     const suppressed =
       g &&
       (g.defense ||
@@ -182,21 +226,27 @@ export class Motion {
         g.arc.some(Boolean) ||
         g.held.some(Boolean) ||
         (g.inhibit.every(Boolean) && cue?.score > 0.4));
-    const closeSide = opt.upper
-      ? this.lens.update(
-          t,
-          p,
-          h,
-          handAge,
-          suppressed ? null : cue,
-          b,
-          opt.aspect,
-          c,
-          this.fired,
-        )
-      : -1;
+    const closeSide = view
+      ? view.kind === "straight"
+        ? view.event
+        : -1
+      : opt.upper
+        ? this.lens.update(
+            t,
+            p,
+            h,
+            handAge,
+            suppressed ? null : cue,
+            b,
+            opt.aspect,
+            c,
+            this.fired,
+          )
+        : -1;
     if (suppressed) this.lens.active.fill(-Infinity);
-    const close = this.lens.active.map((until) => t < until);
+    const close = view
+      ? [0, 1].map((j) => view.active === j && view.kind === "straight")
+      : this.lens.active.map((until) => t < until);
     if (closeSide >= 0) this.pair = new GuardPair();
     const anchors =
       opt.upper && valid(p, 0, c)
@@ -209,6 +259,7 @@ export class Motion {
       !g?.arc.some(Boolean) &&
       !g?.label &&
       !g?.crossing;
+    if (view) covered = false;
     const palms =
       opt.upper && valid(p, 0, c) && h?.length === 2 && Math.abs(handAge) < 150
         ? h.map((hand) => hand[0]).sort((a, b) => b.x - a.x)
@@ -466,6 +517,52 @@ export class Motion {
       q[12] = stable.clone().sub(offset);
       for (let i = 0; i <= 10; i++) q[i].lerp(this.prev[i], 1 - blend);
     }
+    if (view) {
+      // An obscured face often produces a spuriously high, narrow shoulder line.
+      const dip =
+        valid(p, 0, c) && faceOK && (p[0].y - b.head) / unit > 0.16 && hy > 0.1;
+      this.duckFrames = dip && !close.some(Boolean) ? this.duckFrames + 1 : 0;
+      view.down =
+        view.duck ||
+        this.duckFrames >= 2 ||
+        (this.dodge === "Duck" && hy > 0.09 && (p[0].y - b.head) / unit > 0.09);
+      const center = mid(q[11], q[12]);
+      const stable =
+        !reset &&
+        (missing ||
+          view.tight ||
+          view.held.some(Boolean) ||
+          reversed ||
+          view.down);
+      if (stable) {
+        const prevCenter = mid(this.prev[11], this.prev[12]);
+        const y = view.down
+          ? 1.44 - 0.115 * gain
+          : 1.44 - clamp(sy * 0.42 * gain, -0.035, 0.065);
+        const goal = new V(clamp(sx * 0.42 * gain, -0.55, 0.55), y, 0);
+        if (missing || reversed || view.held.some(Boolean))
+          goal.x = prevCenter.x;
+        const next = prevCenter.clone().lerp(goal, smooth(dt, 58));
+        const axis = this.prev[11]
+          .clone()
+          .sub(prevCenter)
+          .normalize()
+          .multiplyScalar(0.21);
+        axis.lerp(new V(0.21, 0, 0), smooth(dt, 140));
+        q[11] = next.clone().add(axis);
+        q[12] = next.clone().sub(axis);
+        for (let i = 0; i <= 10; i++) {
+          const relative = q[i].clone().sub(center);
+          if (missing || reversed || view.duck || view.held.some(Boolean))
+            relative.copy(this.prev[i]).sub(prevCenter);
+          q[i] = this.prev[i]
+            .clone()
+            .sub(prevCenter)
+            .lerp(relative, smooth(dt, 80))
+            .add(next);
+        }
+      }
+    }
     this.prev = q.map((v) => v.clone());
     const chest = mid(q[11], q[12]);
     const hips = !opt.upper && [23, 24].every((i) => valid(p, i, c));
@@ -671,6 +768,95 @@ export class Motion {
         this.traces[j] = [];
         estimated[j] = true;
       }
+      if (view) {
+        const moving = view.active === j;
+        const sidePalm = view.palms.find((a) => a.x * s > 0.05);
+        const high = view.guard === "High guard";
+        const low = view.guard === "Low guard";
+        const single = view.guard === (j ? "Right cover" : "Left cover");
+        let offset;
+        if (view.held[j] || (moving && view.kind === "straight")) {
+          offset = new V(
+            s * 0.14,
+            view.low && moving ? -0.16 : 0.07,
+            len * 0.94,
+          );
+        } else if (moving) {
+          const hook = view.kind === "hook";
+          const x = clamp(((p[15 + j].x - b.x) * 0.42) / b.span, -0.44, 0.44);
+          const y = clamp(((b.y - p[15 + j].y) * 0.42) / unit, 0.04, 0.42);
+          offset = new V(hook ? x : s * 0.1, y, 0.38);
+        } else if (view.crossing) {
+          offset = new V(-s * 0.12, 0.275, j ? 0.33 : 0.245);
+        } else if (view.border[j] && !view.tight && !low && !missing) {
+          const v = view.border[j];
+          offset = new V(
+            clamp((0.42 * (v.x - b.x)) / b.span, -0.58, 0.58),
+            clamp((0.42 * (b.y - v.y)) / unit + 0.05, -0.2, 0.6),
+            0.21,
+          );
+        } else if (
+          high ||
+          low ||
+          single ||
+          (view.active >= 0 && !moving && sidePalm)
+        ) {
+          const joined =
+            high &&
+            (view.tight ||
+              (view.palms.length < 2 &&
+                Math.abs(p[15].x - p[16].x) < 0.5 * b.span));
+          const height = joined
+            ? view.palms.reduce((a, v) => a + v.y, 0) /
+              Math.max(1, view.palms.length)
+            : (sidePalm?.y ?? 0.24);
+          const horizontal =
+            high && !joined && sidePalm
+              ? clamp(Math.abs(sidePalm.x) * 0.42, 0.11, 0.36)
+              : low
+                ? 0.19
+                : joined
+                  ? 0.09
+                  : 0.15;
+          offset = new V(
+            s * horizontal,
+            low ? -0.095 : clamp(0.42 * height + 0.055, 0.07, 0.32),
+            0.245,
+          );
+        } else if (
+          view.open ||
+          (sidePalm && sidePalm.y > 0.22 && sidePalm.width < 0.35)
+        ) {
+          const px = sidePalm?.x ?? (p[15 + j].x - b.x) / b.span;
+          const py = sidePalm?.y ?? (b.y - p[15 + j].y) / unit;
+          offset = new V(
+            clamp(0.42 * px, -0.58, 0.58),
+            clamp(0.42 * py + 0.05, -0.2, 0.54),
+            0.24,
+          );
+        }
+        if (offset) {
+          const goal = chest.clone().add(offset);
+          const fast = moving || view.held[j];
+          if (this.limbs[j] && !reset && !fast)
+            target
+              .copy(a)
+              .add(this.limbs[j].hand)
+              .lerp(goal, smooth(dt, view.tight ? 68 : 36));
+          else target.copy(goal);
+          const hook = moving && view.kind === "hook";
+          q[i + 2] = a
+            .clone()
+            .add(
+              new V(
+                s * (hook ? 0.24 : 0.055),
+                hook ? 0.035 : -0.24,
+                fast ? 0.28 : 0.11,
+              ),
+            );
+          estimated[j] = true;
+        }
+      }
       [q[i + 2], q[i + 4]] = ik(a, q[i + 2], target, len * 0.52, len * 0.48);
       const e = q[i + 2],
         hand = q[i + 4];
@@ -830,6 +1016,7 @@ export class Motion {
           kind = "straight";
         if (g.arc[j] && t - this.fired[j] > 500) kind = g.arc[j];
       }
+      if (view) kind = view.event === j ? view.kind : "";
       if (kind) {
         this.fired[j] = t;
         const axis =
@@ -888,6 +1075,12 @@ export class Motion {
     if (g?.label) this.guard = g.label;
     if (g?.crossing) this.guard = "Cross guard";
     if (g?.held.some(Boolean) || g?.arc.some(Boolean)) this.guard = "";
+    if (view) {
+      this.guard = view.guard;
+      covered =
+        this.guard === "High guard" &&
+        (view.tight || Math.abs(p[15].x - p[16].x) < 0.47 * b.span);
+    }
     const guardLabel = this.guard;
 
     // Use calibrated camera distances, independent of avatar movement gain.
@@ -914,6 +1107,31 @@ export class Motion {
             ? direction
             : "";
     if (close.some(Boolean) || reversed) this.dodge = "";
+    if (view) {
+      const slipping =
+        Math.abs(side) > 0.23 && Math.abs(hx) > 0.18 && Math.abs(sx) > 0.1;
+      this.slipFrames = slipping && !reset ? (this.slipFrames || 0) + 1 : 0;
+      if (
+        view.active >= 0 ||
+        view.elapsed < 500 ||
+        this.slipFrames < 2 ||
+        view.held.some(Boolean) ||
+        reversed ||
+        view.crossing
+      )
+        this.dodge = "";
+      else if (!slipping) this.dodge = "";
+      if (slipping && view.down && !reversed && this.slipFrames >= 2)
+        this.weave = t + 230;
+      if (view.down && view.active < 0 && !view.held.some(Boolean))
+        this.dodge = slipping
+          ? side > 0
+            ? "Left weave"
+            : "Right weave"
+          : "Duck";
+      else if (t < this.weave && slipping && this.dodge)
+        this.dodge = side > 0 ? "Left weave" : "Right weave";
+    }
     const defense = this.dodge || guardLabel || "Neutral";
     if (reset) this.until = 0;
     if (hit) {
@@ -932,13 +1150,15 @@ export class Motion {
       speed,
       defense,
       dodge: this.dodge,
-      tracking: merged
-        ? "Overlap"
-        : swapped
-          ? "Reassigned"
-          : visible.every(Boolean)
-            ? "Tracked"
-            : "Partial",
+      tracking: missing
+        ? "Estimated"
+        : merged
+          ? "Overlap"
+          : swapped
+            ? "Reassigned"
+            : visible.every(Boolean)
+              ? "Tracked"
+              : "Partial",
       guardLabel,
       covered,
       strike: hit,

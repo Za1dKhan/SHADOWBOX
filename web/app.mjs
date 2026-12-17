@@ -130,15 +130,18 @@ function show(packet = null, result = null) {
       )
     : 0;
   $("quick").hidden = step < 0;
-  const status = paused
-    ? "PAUSED"
-    : mode === "demo"
-      ? "SIMULATED"
-      : mode === "live"
-        ? result
-          ? "LIVE · " + confidence + "%"
-          : "SEARCHING"
-        : mode.toUpperCase();
+  const status =
+    result?.tracking === "Estimated" && !paused
+      ? "ESTIMATED"
+      : paused
+        ? "PAUSED"
+        : mode === "demo"
+          ? "SIMULATED"
+          : mode === "live"
+            ? result
+              ? "LIVE · " + confidence + "%"
+              : "SEARCHING"
+            : mode.toUpperCase();
   $("state").textContent = paused
     ? "Paused"
     : result
@@ -285,6 +288,14 @@ function receive(packet) {
       : 0;
   last = t;
   if (![11, 12].every((i) => valid(p, i, opt.conf))) {
+    if (base && step < 0 && mode === "live") {
+      const bridge = motion.update(packet, base, opt);
+      if (bridge) {
+        pose = bridge;
+        show(packet, pose);
+        return;
+      }
+    }
     message = "Show both shoulders and check lighting.";
     start = progress.value = 0;
     batch = [];
@@ -457,18 +468,25 @@ async function capture() {
     // Snapshot once, before inference. The worker and trial use exactly the same pixels.
     const paired = trial.recording;
     if (paired) {
-      if (input.width !== W || input.height !== H) {
-        input.width = W;
-        input.height = H;
+      // The full frame only needs enough pixels for the worker and 640px
+      // review. Preserve the entire source resolution for cropped camera ROIs.
+      const sw = w === W ? Math.max(width, Math.min(640, W)) : W;
+      const sh = Math.round((sw * H) / W);
+      if (input.width !== sw || input.height !== sh) {
+        input.width = sw;
+        input.height = sh;
       }
       input.time = t;
-      input.getContext("2d").drawImage(video, 0, 0, W, H);
+      input.getContext("2d").drawImage(video, 0, 0, sw, sh);
     }
-    const frame = await createImageBitmap(paired ? input : video, x, y, w, h, {
-      resizeWidth: width,
-      resizeHeight: Math.round((width * h) / w),
-      resizeQuality: "low",
-    });
+    const frame =
+      paired && input.width === width && w === W
+        ? await createImageBitmap(input)
+        : await createImageBitmap(paired ? input : video, x, y, w, h, {
+            resizeWidth: width,
+            resizeHeight: Math.round((width * h) / w),
+            resizeQuality: "low",
+          });
     if (token !== session) {
       frame.close();
       return;

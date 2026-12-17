@@ -170,7 +170,8 @@ export function panel(
   $("status").textContent = status;
   $("guide").textContent = guide;
   $("meters").innerHTML = stats.map((s) => "<div>" + s + "</div>").join("");
-  const pos = (i) => [p[i].x, p[i].y].map((v) => v.toFixed(2)).join(",");
+  const pos = (i) =>
+    !p?.[i] ? "unseen" : [p[i].x, p[i].y].map((v) => v.toFixed(2)).join(",");
   $("data").textContent = pose
     ? [0, 1]
         .map(

@@ -44,6 +44,12 @@ In web/tracking.mjs, the wrist assignment compares predicted paths and elbow dis
 
 In Seated mode a rapid elbow lift on one side helps detect a jab when depth is unreliable. A fresh, unambiguous hand detection can keep a glove raised when the pose model loses a wrist against clothing. Recovered hands alone cannot score a strike. The left glove is turquoise and the right glove is blue. Trial video shows the current action, and motion.json records individual strike events and which wrists were recovered.
 
+## Seated tracking near the bottom of the frame
+
+When a seated calibration puts the elbows below the image, the tracker uses optical motion, the other hand and recent wrist positions to resolve punches. Keep Hands enabled and stay centered during calibration. For better tracking, tilt the camera down enough to see your elbows and leave room for a duck. The webcam cannot measure a fully hidden limb. Near an image border the tracker can project a short segment from two recent wrist samples. A projection by itself cannot score a strike.
+
+A slip with a head dip can display as a left or right weave. When pose detection drops, the rig can use the last shoulder line for up to 150 ms during motion or 450 ms in guard. If the face remains visible and the detector still places both shoulders confidently within 4% of the image boundary, the tracker can use the partial measurements for up to 750 ms. The status reads **ESTIMATED** during that interval. The recorder counts these frames separately as bridged and excludes them from the wrist discrepancy measurement. Long losses still require reacquisition. A raised block can resemble a guarded duck when it covers the face. Large feints can resemble punches.
+
 ## Record a guided motion trial
 
 After calibration, select **Full · 36 moves** and click **Record 3 min trial**. You can preview the script before starting. Use your own left and right. Stay centered for the first five seconds, then follow the countdown and next-move preview. Aim toward the lens while staying well clear of the camera. Skip any uncomfortable step. Keep the camera, settings and tab fixed. The trial switches to mirror view.
@@ -56,7 +62,7 @@ Click **Finish early** or pause to stop. Review the side-by-side video and click
 
 The ZIP contains comparison.webm (your face, camera surroundings and the rendered boxer, no audio) and motion.json (timestamped detector landmarks, settings, calibration measurements, rig coordinates and diagnostics). Share the ZIP privately only if comfortable. Keep trial files out of Git. You can share just motion.json for landmark analysis without images, but it cannot show what the detector missed.
 
-During capture the same source snapshot feeds pose inference and the comparison canvas. The recording shows the resulting pose beside the matching input. It does not measure end-to-end display delay. The timer in the clip matches the capture time t in milliseconds in the log. Frames where tracking is lost show the frozen boxer. Recording adds processing overhead, encoded video may skip frames, and the log covers processed responses only.
+During capture the same source snapshot feeds pose inference and the comparison canvas. The recording shows the resulting pose beside the matching input. It does not measure end-to-end display delay. The timer in the clip matches the capture time t in milliseconds in the log. After any brief guard estimate expires, frames with no tracking show the frozen boxer. Recording adds processing overhead, encoded video may skip frames, and the log covers processed responses only.
 
 The review highlights the largest paired discrepancy between the detected 2D wrists and the rig wrists in the frontal plane. Both are centered at the shoulders and scaled by their shoulder span with the camera aspect and vertical direction corrected. This is a diagnostic for replay, not a percentage of accuracy. Perspective, smoothing, body proportions and unreliable detector output can all contribute. Inspect the actual video before attributing a mismatch to the model.
 
@@ -93,8 +99,8 @@ This architecture keeps capture and rendering in one browser. Godot, Unity and U
 ## Files and checks
 
 - web/app.mjs manages capture, calibration, preferences and scheduling. web/vision.js runs the two detector instances.
-- web/motion.mjs handles measurements, filtering, IK and labels. web/render.mjs draws the articulated model and training room. web/dashboard.mjs draws the camera and analytics. web/demo.mjs generates synthetic landmarks.
-- Run `py -3.12 verify.py` from the project root to check assets. Optional developer tests require Node 20+ for `node --test tests/motion.test.mjs tests/tracking.test.mjs`. No npm install needed.
+- web/cropped.mjs handles seated motion when the camera cuts off the elbows. web/motion.mjs handles measurements, filtering, IK and labels. web/render.mjs draws the articulated model and training room. web/dashboard.mjs draws the camera and analytics. web/demo.mjs generates synthetic landmarks.
+- Run `py -3.12 verify.py` from the project root to check assets. Optional developer tests require Node 20+ for `node --test "tests/*.test.mjs"`. No npm install needed.
 - Optional browser integration test with the server running in another terminal uses a separate environment. Run `py -3.12 -m venv .qa`, then `.\.qa\Scripts\python -m pip install playwright`, `.\.qa\Scripts\python -m playwright install chromium`, and `.\.qa\Scripts\python tests/browser.py`. It substitutes synthetic landmarks at the worker boundary. It does not measure model accuracy.
 - Bundled dependencies in web/vendor include Three.js 0.170.0 (MIT, THREE-LICENSE.txt), MediaPipe Tasks Vision 0.10.22-rc.20250304 from jsDelivr and the Google MediaPipe float16 v1 pose_landmarker_lite, [pose_landmarker_full](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task) and hand_landmarker task bundles (Apache-2.0.txt). See [pose](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task) and [hand](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) sources.
 
