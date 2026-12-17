@@ -90,6 +90,17 @@ export function accepts(i, p, f, b) {
     Math.abs(dx) < 0.15,
   ][i];
 }
+// Recenter only during the instructed neutral hold. Preserve measured limb lengths.
+export function centerProfile(base, samples) {
+  if (samples.length < 3) return base;
+  const result = { ...base };
+  for (const key of ["x", "y", "faceX", "faceY", "head"]) {
+    const values = samples.map((f) => f[key]).sort((a, b) => a - b);
+    if (!values.every(Number.isFinite)) return base;
+    result[key] = values[Math.floor(values.length / 2)];
+  }
+  return result;
+}
 export function profile(samples) {
   const b = samples[0];
   return {
@@ -138,6 +149,8 @@ export class Motion {
       (j) => valid(p, 13 + j, c) && valid(p, 15 + j, c),
     );
     if (reset) {
+      this.fired = [-Infinity, -Infinity];
+      this.lostAt = [-Infinity, -Infinity];
       this.cool = [-Infinity, -Infinity];
       this.punches = [null, null];
       this.dodge = "";
@@ -148,11 +161,51 @@ export class Motion {
       this.seen = [-Infinity, -Infinity];
       this.wristSeen = [-Infinity, -Infinity];
     }
+    // Verify two distinct hands beside the face across independent hand frames.
+    // A single stale hand packet must never override a fast reach.
+    const unit = b.span * opt.aspect;
+    const palms =
+      opt.upper && valid(p, 0, c) && h?.length === 2 && Math.abs(handAge) < 150
+        ? h.map((hand) => hand[0]).sort((a, b) => b.x - a.x)
+        : [];
+    const centered =
+      palms.length === 2 &&
+      palms.every(
+        (v, j) =>
+          (v.x - p[0].x) * (j ? -1 : 1) > 0.12 * b.span &&
+          Math.abs(v.x - p[0].x) < 0.54 * b.span &&
+          Math.abs(v.y - p[0].y) < 0.225 * unit,
+      );
+    const stable =
+      centered &&
+      !reset &&
+      this.palms?.length === 2 &&
+      palms.every(
+        (v, j) =>
+          Math.hypot(
+            v.x - this.palms[j].x,
+            (v.y - this.palms[j].y) / opt.aspect,
+          ) <
+          0.105 * b.span,
+      );
+    if (!stable) this.holdStart = t;
+    this.palms = centered ? palms : [];
+    const restingGuard = stable && t - this.holdStart >= 160;
     const recovered = opt.upper
       ? recoverWrists(p, h, handAge ?? Infinity, b.span, opt.aspect, (i) =>
           valid(p, i, c),
         )
       : [null, null];
+    if (restingGuard)
+      for (const j of [0, 1]) {
+        const wrist = p[15 + j];
+        if (
+          p[13 + j].y > 1 &&
+          Math.abs(wrist.x - palms[j].x) < 0.25 * b.span &&
+          wrist.y - palms[j].y > 0.25 * unit
+        )
+          recovered[j] = palms[j];
+      }
     const wristOK = (j) => valid(p, 15 + j, c) || !!recovered[j];
     for (const j of [0, 1]) {
       const hand = recovered[j];
@@ -173,13 +226,14 @@ export class Motion {
     if (opt.upper) alignLateral(raw, p, opt.aspect, c);
     for (let j = 0; j < 2; j++) {
       if (visible[j]) this.seen[j] = t;
+      if (!wristOK(j)) this.lostAt[j] = t;
       if (wristOK(j)) this.wristSeen[j] = t;
       if (b.depthGain) {
         const z = raw[15 + j].z - raw[11 + j].z - b.guard[j];
         raw[15 + j].z += Math.max(0, z) * (b.depthGain[j] - 1);
       }
     }
-    const unit = b.span * opt.aspect;
+
     const drop = [0, 1].map((j) => (p[13 + j].y - p[11 + j].y) / unit);
     const wrists = [0, 1].map((j) => recovered[j] || p[15 + j]);
     const paired =
@@ -218,13 +272,21 @@ export class Motion {
       );
     const reach = this.reaches.map((state, j) => {
       const i = 11 + j;
+
       const blocked =
-        guardingHands ||
+        (guardingHands && Math.abs(handAge) < 45) ||
         !opt.upper ||
         merged ||
         swapped ||
+        !!recovered[j] ||
         !valid(p, i + 4, c) ||
-        !valid(p, i + 2, Math.max(0.3, c * 0.65)) ||
+        !(
+          valid(p, i + 2, Math.max(0.3, c * 0.65)) ||
+          (p[i + 2].visibility >= c &&
+            p[i + 2].y > 1 &&
+            p[i + 2].y < 1 + 0.16 * unit &&
+            Math.abs(p[i + 2].x - p[i].x) < 0.8 * b.span)
+        ) ||
         (paired && Math.abs(drop[0] - drop[1]) < 0.12);
       const r = state.update(
         t,
@@ -234,6 +296,7 @@ export class Motion {
         (p[i + 4].y - p[i].y) / unit,
         (p[i].z - p[i + 4].z) / b.span,
         blocked,
+        p[i].y > 0.76 && p[i + 2].y > 0.88 && !restingGuard,
       );
       if (r.extended) {
         const extension = clamp(
@@ -248,6 +311,21 @@ export class Motion {
       }
       return r;
     });
+    // A bent arm with a palm at the cheek can have exaggerated monocular
+    // depth, especially when the lower frame cuts off the elbow.
+    if ((nearCheeks || restingGuard) && !reach.some((r) => r.extended)) {
+      for (const j of [0, 1]) {
+        const i = 15 + j;
+        if (
+          restingGuard ||
+          (drop[j] > 0.34 &&
+            p[i - 2].y - wrists[j].y > 0.45 * unit &&
+            (p[i - 2].y > 1 || (h?.length === 2 && Math.abs(handAge) < 150)))
+        ) {
+          raw[i].z = Math.min(raw[i].z, center.z + 0.36 / scale);
+        }
+      }
+    }
     const root = new V(
       clamp(
         ((((p[11].x + p[12].x) / 2 - b.x) * 0.42) / b.span) * gain,
@@ -434,7 +512,16 @@ export class Motion {
         )
           kind = "";
       }
+      // Suppress a one-frame opposite-arm echo and a lost glove
+      // reappearing on the same stroke without a measured return.
+      if (
+        kind &&
+        (t - this.fired[1 - j] < 90 ||
+          (last && t - this.fired[j] < 450 && t - this.lostAt[j] < 140))
+      )
+        kind = "";
       if (kind) {
+        this.fired[j] = t;
         const axis =
           kind === "straight"
             ? new V(0, 0, 1)
@@ -449,10 +536,20 @@ export class Motion {
     }
     const cheekBlock =
       nearCheeks && [15, 16].every((i) => q[i].y > chest.y - 0.055);
+    // A sustained two-glove cover can briefly overestimate wrist depth.
+    const cover =
+      this.guard === "High guard" &&
+      paired &&
+      wrists.every(
+        (v, j) =>
+          v.y < p[11 + j].y - 0.2 * unit &&
+          Math.abs(v.x - p[0].x) < 0.48 * b.span,
+      );
+    const depthLimit = cover ? 0.54 : 0.49;
     const observedGuard =
-      (paired || cheekBlock) &&
+      (paired || cheekBlock || restingGuard) &&
       !reach.some((r) => r.extended) &&
-      [15, 16].every((i) => q[i].z - chest.z < 0.49) &&
+      [15, 16].every((i) => q[i].z - chest.z < depthLimit) &&
       wrists.every(
         (v) => Math.abs(v.x - (p[11].x + p[12].x) / 2) < 0.7 * b.span,
       )
@@ -465,7 +562,7 @@ export class Motion {
           : "";
     const extended =
       reach.some((r) => r.extended) ||
-      [15, 16].some((i) => q[i].z - chest.z > 0.49);
+      [15, 16].some((i) => q[i].z - chest.z > depthLimit);
     if (hit || extended) this.guard = "";
     else if (observedGuard) {
       this.guard = observedGuard;
@@ -480,11 +577,17 @@ export class Motion {
     // Use calibrated camera distances, independent of avatar movement gain.
     // A smaller release threshold prevents flicker at a dodge boundary.
     const side = 0.38 * sx + 0.62 * hx;
-    const down = 0.45 * sy + 0.55 * hy;
-    const threshold = clamp(b.lean * 0.23, 0.16, 0.3);
+    const down =
+      opt.upper && faceOK ? 0.18 * sy + 0.82 * hy : 0.45 * sy + 0.55 * hy;
+    const threshold = clamp(
+      b.lean * 0.23,
+      Math.abs(sx) < 0.09 ? 0.16 : 0.21,
+      0.3,
+    );
     const direction = side > 0 ? "Left dodge" : "Right dodge";
-    const duck = down > (this.dodge === "Duck" ? 0.21 : 0.295);
+    const duck = down > (this.dodge === "Duck" ? 0.17 : 0.265);
     const lateral =
+      (!faceOK || Math.abs(hx) > 0.15 || Math.abs(sx - hx) < 0.18) &&
       Math.abs(side) > threshold * (this.dodge === direction ? 0.7 : 1);
     this.dodge = duck ? "Duck" : lateral ? direction : "";
     const defense = this.dodge || guardLabel || "Neutral";

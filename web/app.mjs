@@ -1,10 +1,12 @@
 import { trialController } from "./trial.mjs";
 import { framing, restore } from "./tracking.mjs";
+let neutralHold = null;
 let wideUntil = 0,
   zoom = 1;
 import { stage } from "./render.mjs";
 import {
   Motion,
+  centerProfile,
   steps,
   features,
   profile,
@@ -164,6 +166,7 @@ function show(packet = null, result = null) {
   );
 }
 function stop(msg = "Camera off. Start again when ready.") {
+  neutralHold = null;
   trial.finish();
   zoom = 1;
   wideUntil = 0;
@@ -199,6 +202,7 @@ function key() {
   );
 }
 function calibrate() {
+  neutralHold = null;
   trial.finish();
   if (mode !== "live") {
     if (mode !== "loading") live(true);
@@ -215,9 +219,11 @@ function calibrate() {
 }
 function scanFrame(p, f, t) {
   $("quick").disabled = !samples.length;
-  const ok = scan(p, opt.conf)
-    .slice(0, 4)
-    .every((v) => v[1]);
+  const ok = opt.upper
+    ? [0, 11, 12, 15, 16].every((i) => valid(p, i, opt.conf))
+    : scan(p, opt.conf)
+        .slice(0, 4)
+        .every((v) => v[1]);
   let hint = !valid(p, 0, opt.conf)
     ? "Center your face and check lighting"
     : f.span > 0.48
@@ -286,12 +292,35 @@ function receive(packet) {
     return;
   }
   const f = features(p, w, opt.aspect);
+  if (neutralHold && base && step < 0 && mode === "live") {
+    if (!neutralHold.start) neutralHold.start = t;
+    if ([0, 7, 8].every((i) => valid(p, i, opt.conf)))
+      neutralHold.samples.push(f);
+    if (neutralHold.samples.length === 1 && neutralHold.samples[0] === f) {
+      // Start the hold at the current position even with an obsolete profile.
+      Object.assign(base, {
+        x: f.x,
+        y: f.y,
+        head: f.head,
+        faceX: f.faceX,
+        faceY: f.faceY,
+      });
+      motion = new Motion();
+    }
+    if (t - neutralHold.start >= 750) {
+      Object.assign(base, centerProfile(base, neutralHold.samples));
+      motion = new Motion();
+      neutralHold = null;
+    }
+  }
   if (step >= 0) scanFrame(p, f, t);
   else
     message =
       mode === "demo"
         ? "Simulation · Left arm reach loop"
-        : "Calibrated · Move freely";
+        : neutralHold
+          ? "Sit centered · hold still"
+          : "Calibrated · Move freely";
   const b = mode === "demo" ? ref : base || samples[0] || f;
   pose = motion.update(packet, { ...b, lean: b.lean || 0.8 }, opt);
   show(packet, pose);
@@ -362,6 +391,7 @@ async function live(force = false) {
         $("live").textContent = "Restart camera";
         base = JSON.parse(localStorage.getItem(key()) || "null");
         if (force || !base) calibrate();
+        else if (opt.upper) neutralHold = { samples: [] };
         return;
       }
       busy = false;
@@ -521,7 +551,10 @@ views.forEach(
     }),
 );
 $("trial").onclick = () => {
-  if (!trial.recording) views[0].click();
+  if (!trial.recording) {
+    views[0].click();
+    if (opt.upper) neutralHold = { samples: [] };
+  }
   trial.begin({ ...opt }, base);
 };
 onkeydown = (e) => {

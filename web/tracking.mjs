@@ -226,20 +226,20 @@ export function recoverWrists(p, hands, age, span, aspect, valid) {
 export class SeatedReach {
   samples = [];
   active = false;
-  update(t, drop, otherDrop, dx, dy, depth, blocked) {
+  update(t, drop, otherDrop, dx, dy, depth, blocked, cropped = false) {
     this.samples = this.samples.filter((a) => t - a.t <= 240);
-    if (!this.samples.length || drop > 0.44 || blocked) this.active = false;
+    if (!this.samples.length || drop >= 0.405 || blocked) this.active = false;
     const rise = Math.max(0, ...this.samples.map((a) => a.drop - drop));
     const start =
       !blocked &&
       !this.active &&
       drop < 0.37 &&
-      rise > 0.155 &&
-      otherDrop > drop + 0.115 &&
+      rise > (cropped ? 0.135 : 0.155) &&
+      otherDrop > drop + (cropped ? 0.085 : 0.115) &&
       Math.abs(dx) < 0.78 &&
       dy > -0.55 &&
       dy < 0.18 &&
-      drop - dy < 0.63 &&
+      drop - dy < (cropped ? 0.765 : 0.63) &&
       depth > 0.24;
     if (start) {
       this.active = true;

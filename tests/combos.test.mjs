@@ -125,3 +125,44 @@ test("Raising both gloves beside the cheeks is a block, not an uppercut", () => 
     assert.equal(a.guardLabel, t ? "High guard" : "Low guard");
   }
 });
+
+test("Neutral hold replaces stale camera offsets without changing reach", async () => {
+  const { centerProfile } = await import("../web/motion.mjs");
+  const stale = {
+    ...base,
+    y: base.y - 0.2,
+    faceX: undefined,
+    faceY: undefined,
+  };
+  const sample = frame(0);
+  const old = new Motion().update(sample, stale, options);
+  assert.equal(old.dodge, "Duck");
+  const fixed = centerProfile(stale, [base, base, { ...base, y: 0.98 }]);
+  assert.deepEqual(fixed.reach, base.reach);
+  assert.equal(new Motion().update(sample, fixed, options).dodge, "");
+  assert.equal(centerProfile(stale, [base]), stale);
+});
+test("An elbow just below the camera edge can lift into a seated jab", () => {
+  const run = stream();
+  for (const t of [0, 65, 125]) {
+    const d = frame(t),
+      unit = base.span * options.aspect;
+    for (const j of [0, 1]) {
+      d.p[11 + j].y = 0.94;
+      d.p[13 + j].y = 0.94 + unit * (j === 0 && t === 125 ? 0.23 : 0.46);
+      d.p[15 + j].y = 0.94 - unit * (j === 0 && t === 125 ? 0.43 : 0.16);
+    }
+    const a = run(d);
+    assert.equal(a.strike, t === 125 ? "Left straight" : "");
+  }
+});
+test("A glove that reappears while extended does not score twice", () => {
+  const run = stream();
+  run(frame(0));
+  for (const t of [60, 125, 220, 320, 410]) {
+    const d = frame(t);
+    d.w[15].z = -0.57;
+    if (t > 60 && t < 410) d.p[15].visibility = 0.1;
+    assert.equal(run(d).strike, t === 60 ? "Left straight" : "");
+  }
+});

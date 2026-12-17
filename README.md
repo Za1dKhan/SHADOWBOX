@@ -22,7 +22,7 @@ An offline, single-person webcam prototype. This milestone ends at retargeting a
 
 ## Combos and defense
 
-Press **C** once after updating to capture your neutral head position. Older profiles still use shoulder movement for dodges until you recalibrate. Keep your head centered during the first prompt. The tracker combines head and shoulder travel for slips and ducks. Changing avatar gain leaves the camera thresholds unchanged.
+Sit centered and still for the first second when opening a saved seated profile or starting a trial. SHADOWBOX refreshes neutral head and shoulder positions in memory while preserving calibrated reach. Press **C** for a full calibration if the camera distance changes. The tracker combines head and shoulder travel for slips and ducks. Changing avatar gain leaves the camera thresholds unchanged.
 
 Each arm can register a follow-up sooner after a visible return toward guard. Faster head, shoulder and glove motion receives less smoothing at the default setting. A block can survive a brief wrist dropout of up to 90 ms. The trial records guard and dodge separately so you can review both during a guarded slip.
 
