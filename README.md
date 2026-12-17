@@ -26,6 +26,8 @@ Sit centered and still for the first second when opening a saved seated profile 
 
 Each arm can register a follow-up sooner after a visible return toward guard. Faster head, shoulder and glove motion receives less smoothing at the default setting. A block can survive a brief wrist dropout of up to 90 ms. The trial records guard and dodge separately so you can review both during a guarded slip.
 
+In seated mode a wrist that exits the camera image can continue for up to 150 ms from its last measured path and the visible elbow. A missing wrist alone cannot score a punch. The dashboard marks inferred motion with **est.** and the trial saves per-arm **estimated** flags and **gloveSpeed** in left/right order. Speed is shoulder-relative avatar units per second between tracking frames. Camera exposure, inference latency and missing frames limit timing accuracy.
+
 ## Seated tracking update
 
 Start with Seated, Full pose model and Hands checked. The new default smoothing time is 38 ms. Recalibrate in your chair, keeping your shoulders, elbows and wrists in view. Rest your hands above the desk during the first prompt. Complete all nine prompts to fit the reach of each arm. If the CV rate is low, try Lite by unchecking Full pose model. This restarts capture and uses a separate calibration profile. Hands can also be switched off to reduce CPU load.

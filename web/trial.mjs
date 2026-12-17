@@ -274,6 +274,8 @@ export function trialController() {
       guard: pose?.guardLabel,
       dodge: pose?.dodge,
       recovered: pose?.recovered,
+      estimated: pose?.estimated,
+      gloveSpeed: pose?.gloveSpeed,
       p: packet.p,
       w: packet.w,
       h: packet.h,

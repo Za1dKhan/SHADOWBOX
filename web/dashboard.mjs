@@ -179,8 +179,8 @@ export function panel(
             "  " +
             pose.angles[j] +
             "°   " +
-            pose.speed[j].toFixed(2) +
-            " u/s   wrist " +
+            pose.gloveSpeed[j].toFixed(2) +
+            (pose.estimated[j] ? " u/s   est. " : " u/s   wrist ") +
             pos(15 + j),
         )
         .join("\n") +

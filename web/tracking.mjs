@@ -250,3 +250,69 @@ export class SeatedReach {
     return { start, extended: this.active && drop < 0.405 };
   }
 }
+
+// Track relative to the shoulder so a slip cannot create glove velocity.
+// Extrapolate from measured samples only. Never feed estimates back into velocity.
+export class EdgeMotion {
+  samples = [];
+  update(t, hand, elbow, outside, drop, oppositeDrop, length, blocked) {
+    if (blocked) {
+      this.samples = [];
+      return null;
+    }
+    this.samples = this.samples.filter((a) => t - a.t <= 350);
+    const last = this.samples.at(-1);
+    if (hand) {
+      if (last && t - last.t > 125) this.samples = [];
+      this.samples.push({ t, hand, elbow, drop });
+      return null;
+    }
+    if (!outside || !last || t - last.t > 150) return null;
+    const prev = this.samples.findLast(
+      (a) => last.t - a.t >= 28 && last.t - a.t <= 125,
+    );
+    if (!prev) return null;
+    const age = t - last.t;
+    const delta = last.hand.clone().sub(prev.hand);
+    const velocity = delta
+      .multiplyScalar(1000 / (last.t - prev.t))
+      .clampLength(0, 4.5);
+    const shift =
+      elbow && last.elbow
+        ? elbow.clone().sub(last.elbow).clampLength(0, 0.16)
+        : null;
+    const lift = Math.max(
+      0,
+      ...this.samples.filter((a) => t - a.t < 235).map((a) => a.drop - drop),
+    );
+    const drive =
+      !!shift &&
+      lift > 0.16 &&
+      drop < 0.36 &&
+      oppositeDrop > drop + 0.11 &&
+      shift.z > 0.035 &&
+      velocity.z > 0.6 &&
+      last.hand.z > 0.22;
+    if (velocity.length() < 0.75 && (!shift || shift.length() < 0.045))
+      return null;
+    // Ease off after roughly one missed frame. Let a reversing elbow pull
+    // back immediately rather than continuing along the outgoing path.
+    const prior = this.samples.findLast(
+      (a) => prev.t - a.t >= 28 && prev.t - a.t < 125,
+    );
+    const previous = prior && prev.hand.clone().sub(prior.hand);
+    const consistent =
+      previous &&
+      previous.length() > 0.035 &&
+      previous.normalize().dot(velocity.clone().normalize()) > 0.8;
+    const horizon = consistent ? 0.021 : 0.004;
+    const travel = velocity.multiplyScalar(horizon * (1 - Math.exp(-age / 25)));
+    if (shift) {
+      if (shift.dot(travel) < 0) travel.multiplyScalar(0.15);
+      travel.addScaledVector(shift, 0.75);
+    }
+    const point = last.hand.clone().add(travel.clampLength(0, 0.18));
+    if (drive) point.z = Math.max(point.z, 0.84 * length);
+    return { point: point.clampLength(0, length), drive };
+  }
+}

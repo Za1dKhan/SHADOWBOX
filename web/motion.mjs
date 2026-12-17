@@ -6,6 +6,7 @@ import {
   refineHands,
   recoverWrists,
   SeatedReach,
+  EdgeMotion,
 } from "./tracking.mjs";
 import { Vector3 as V } from "./vendor/three.mjs";
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -150,6 +151,7 @@ export class Motion {
     );
     if (reset) {
       this.fired = [-Infinity, -Infinity];
+      this.edge = [new EdgeMotion(), new EdgeMotion()];
       this.lostAt = [-Infinity, -Infinity];
       this.cool = [-Infinity, -Infinity];
       this.punches = [null, null];
@@ -366,7 +368,15 @@ export class Motion {
         i <= 22
           ? response(dt, opt.ms, point.distanceTo(this.prev[i]))
           : smooth(dt, opt.ms);
-      return this.prev[i].clone().lerp(point, alpha);
+      // At fast glove speeds, follow the measurement on this frame.
+      // Preserve the selected smoothing for small movement and jitter.
+      const travel = point.distanceTo(this.prev[i]);
+      const catchUp =
+        i >= 13 && i <= 16 && opt.ms <= 50 && valid(p, i, c)
+          ? clamp((travel - 0.022) / 0.05, 0, 1) *
+            clamp(((travel * 1000) / dt - 1) / 1.25, 0, 1)
+          : 0;
+      return this.prev[i].clone().lerp(point, alpha + (1 - alpha) * catchUp);
     });
     this.prev = q.map((v) => v.clone());
     const chest = mid(q[11], q[12]);
@@ -387,6 +397,8 @@ export class Motion {
           (j ? -1 : 1) * (prev.rel.x - (q[15 + j].x - chest.x)) > 0.065
         );
       });
+    const estimated = [false, false],
+      gloveSpeed = [0, 0];
     let speed = [],
       angles = [],
       guard = [],
@@ -412,6 +424,24 @@ export class Motion {
         ok = [i + 2, i + 4].every((k) => valid(p, k, c));
       const len = clamp(b.arms[j] * scale, 0.52, 0.71);
       const target = q[i + 4].clone().sub(a).multiplyScalar(gain).add(a);
+      const wrist = p[i + 4];
+      const outside = wrist.x < 0 || wrist.x > 1 || wrist.y < 0 || wrist.y > 1;
+      const elbowOK = valid(p, i + 2, c);
+      const prediction = this.edge[j].update(
+        t,
+        valid(p, i + 4, c) ? target.clone().sub(a) : null,
+        elbowOK ? q[i + 2].clone().sub(a) : null,
+        outside,
+        drop[j],
+        drop[1 - j],
+        len,
+        !opt.upper ||
+          merged ||
+          swapped ||
+          recovered[j] ||
+          restingGuard ||
+          (!outside && !valid(p, i + 4, c)),
+      );
       if (!ok) {
         const wristVisible = wristOK(j);
         if (!wristVisible) target.copy(a).add(new V(0.08 * s, -0.46, 0.18));
@@ -426,11 +456,19 @@ export class Motion {
             );
           q[i + 2].lerp(a.clone().add(this.limbs[j].elbow), hold(this.seen[j]));
         }
+        if (prediction) {
+          target.copy(a).add(prediction.point);
+          if (elbowOK) q[i + 2] = this.prev[i + 2].clone();
+          estimated[j] = true;
+        }
         this.traces[j] = [];
       }
       [q[i + 2], q[i + 4]] = ik(a, q[i + 2], target, len * 0.52, len * 0.48);
       const e = q[i + 2],
         hand = q[i + 4];
+      if (!reset && this.limbs[j])
+        gloveSpeed[j] =
+          (hand.clone().sub(a).distanceTo(this.limbs[j].hand) * 1000) / dt;
       this.limbs[j] = { hand: hand.clone().sub(a), elbow: e.clone().sub(a) };
       angles.push(
         Math.round(
@@ -483,7 +521,11 @@ export class Motion {
           : "",
       );
       let kind = "";
-      if (reach[j].start && t >= this.cool[j]) {
+      if (
+        (reach[j].start ||
+          (prediction?.drive && (!last || t - last.t > 550))) &&
+        t >= this.cool[j]
+      ) {
         kind = "straight";
       } else if (
         ok &&
@@ -617,6 +659,8 @@ export class Motion {
             : "Partial",
       guardLabel,
       strike: hit,
+      estimated,
+      gloveSpeed,
       recovered: recovered.map(Boolean),
       action: t < this.until ? this.action : defense,
     };

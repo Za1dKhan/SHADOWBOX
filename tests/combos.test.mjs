@@ -166,3 +166,72 @@ test("A glove that reappears while extended does not score twice", () => {
     assert.equal(run(d).strike, t === 60 ? "Left straight" : "");
   }
 });
+
+for (const j of [0, 1]) {
+  test(
+    "Visible elbow confirms a short off-camera straight on side " + j,
+    () => {
+      const run = stream();
+      run(frame(0));
+      const start = frame(45);
+      start.w[15 + j].z = -0.324;
+      const first = run(start);
+      assert.equal(first.strike, "");
+      for (const t of [90, 135, 215]) {
+        const d = frame(t);
+        d.p[15 + j].x = j ? -0.1 : 1.1;
+        d.w[15 + j].z = -3;
+        d.w[13 + j].z = -0.26;
+        d.p[13 + j].y = d.p[11 + j].y + 0.03;
+        const a = run(d);
+        assert.equal(a.estimated[j], t < 200);
+        assert.equal(
+          a.strike,
+          t === 90 ? (j ? "Right straight" : "Left straight") : "",
+        );
+        assert.ok(a.q[15 + j].distanceTo(a.q[11 + j]) <= 0.71);
+        if (t === 90) assert.ok(a.q[15 + j].z > first.q[15 + j].z + 0.09);
+      }
+      const back = run(frame(255));
+      assert.equal(back.estimated[j], false);
+      assert.equal(back.strike, "");
+      assert.ok(back.q[15 + j].z < 0.3);
+    },
+  );
+}
+test("Off-screen wrist without elbow confirmation cannot score", () => {
+  const run = stream();
+  run(frame(0));
+  const move = frame(40);
+  move.w[15].z = -0.32;
+  const before = run(move);
+  for (const t of [80, 140, 220]) {
+    const d = frame(t);
+    d.p[15].y = 1.25;
+    d.p[13].y = 1.1;
+    const a = run(d);
+    assert.equal(a.strike, "");
+    assert.equal(a.estimated[0], t < 200);
+    if (t === 80) assert.ok(a.q[15].z > before.q[15].z);
+  }
+});
+test("Stationary guard and in-frame confidence loss cannot create extrapolated strikes", () => {
+  const run = stream();
+  for (const t of [0, 45, 90, 135]) {
+    const d = frame(t);
+    if (t === 90) d.p[15].x = 1.1;
+    if (t === 135) d.p[15].visibility = 0;
+    const a = run(d);
+    assert.equal(a.strike, "");
+    assert.equal(a.estimated[0], false);
+  }
+});
+test("A fast visible wrist follows measured travel within one frame at 60 FPS", () => {
+  const run = stream();
+  run(frame(0));
+  const d = frame(1000 / 60);
+  d.w[15].z = -0.316;
+  const a = run(d);
+  assert.ok(Math.abs(a.q[15].z - 0.316) < 0.005);
+  assert.ok(Math.abs(a.gloveSpeed[0] - 4.86) < 0.3);
+});
