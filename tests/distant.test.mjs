@@ -50,3 +50,18 @@ for (const j of [0, 1])
       [1750, expected],
     ]);
   });
+
+test("Brief reversed shoulders do not create a strike or overwrite the good frame", () => {
+  const m = settle();
+  const good = m.distant.lastGood;
+  assert.equal(good, 950);
+  for (const t of [1000, 1050]) {
+    const r = sample(t);
+    [r.p[11], r.p[12]] = [r.p[12], r.p[11]];
+    const result = m.update(r, base, opt);
+    assert.ok(!result.strike);
+    assert.equal(m.distant.lastGood, good);
+  }
+  m.update(sample(1100), base, opt);
+  assert.equal(m.distant.lastGood, 1100);
+});

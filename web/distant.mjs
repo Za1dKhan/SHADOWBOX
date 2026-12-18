@@ -7,7 +7,7 @@ export class Distant {
   lastKind = ["", ""];
   fired = [-Infinity, -Infinity];
   samples = [];
-  update(p, w, b, o, t) {
+  update(p, w, b, o, t, hands, handAge) {
     const u = b.span * o.aspect;
     const x = (p[11].x + p[12].x) / 2,
       y = (p[11].y + p[12].y) / 2;
@@ -52,7 +52,7 @@ export class Distant {
       down = (face ? 0.7 * (faceY - b.faceY) + 0.3 * (y - b.y) : y - b.y) / u;
     const duck =
       down > (this.dodge === "Duck" ? 0.2 : 0.33) && (y - b.y) / u > 0.12;
-    if (duck && down > 0.445) this.roll = t;
+    if (duck && down > 0.438) this.roll = t;
     const lateral = Math.abs(side) > (this.dodge?.includes(" ") ? 0.32 : 0.45);
     this.dodge = lateral
       ? (side > 0 ? "Left " : "Right ") +
@@ -81,6 +81,18 @@ export class Distant {
     });
     this.history = this.history.filter((r) => t - r.t <= 330);
     const gap = (p[15].x - p[16].x) / b.span;
+    // Elbows tucked under touching gloves distinguish a block from
+    // straight arms pointed at the camera. Preserve a small release margin.
+    const near = gap > -.22 && gap < .57 && arms.every(a =>
+      a.ok && a.drop < .7 && a.out < .1 && a.ext < .91)
+    const tight = near && arms.every(a => a.height > -.12)
+    // One glove can hide the second wrist. Use fresh knuckles near the
+    // face to corroborate the pair, never a stale screen-space target.
+    const knuckle = Math.abs(handAge) < 145 && hands?.find(h =>
+      h[9] && Math.abs(h[9].x - p[0].x) < .48 * b.span &&
+      Math.abs(h[9].y - p[0].y) < .31 * u)
+    const joined = near && Math.max(...arms.map(a => a.height)) > -.09 &&
+      (tight || knuckle || t - this.coverAt < 190) && arms.every(a => a.height > -.66)
     const high = arms.map((a) => a.ok && a.height > 0.015 && a.out < 0.17);
     let guard = high.every(Boolean)
       ? gap < -0.12
@@ -91,7 +103,7 @@ export class Distant {
         : high[1]
           ? "Right cover"
           : arms.every(
-                (a) => a.ok && a.height > -0.59 && a.height < 0 && a.out < 0.18,
+                (a) => a.ok && a.height > -0.76 && a.height < 0 && a.out < 0.18,
               )
             ? "Low guard"
             : "";
@@ -100,6 +112,8 @@ export class Distant {
       arms.every((a) => a.ok && a.height > -0.38 && a.out < -0.3)
     )
       guard = "Cross guard";
+    if (joined) guard = "High guard"
+    const closingPair = gap < .6 && arms.every(a => a.drop > .53 && a.out < -.09)
     for (let j = 0; j < 2; j++) {
       const a = arms[j],
         other = arms[1 - j],
@@ -214,6 +228,24 @@ export class Distant {
         a.ext > 0.9 &&
         rise > 0.47 &&
         other.drop > 0.47;
+      // Short extension from a tucked elbow, including a jab with little depth change.
+      const turn = w[12 - j].z - w[11 + j].z
+      const snap = t - this.fired[j] > 520 &&
+        (gap < .92 || a.ext > .89) &&
+        (Math.abs(turn) > .065 || a.flare > .38) &&
+        a.drop < .54 &&
+        a.drop > .32 &&
+        other.drop > .76 &&
+        other.height < -.35 &&
+
+        Math.abs(a.out) < .095 && a.height > -.06 && a.height < .36 && a.depth > .21 &&
+        a.ext > .69 && rise > .29 && past.some(r => r.height < -.3 && r.drop > .72)
+      const rising = a.height > .29 && a.drop < .49 && a.flare < .32 && a.ext > .73 && rise > .29 &&
+         other.drop > .6 && past.some(r => r.height < -.95 && a.height - r.height > 1.35)
+
+      const lowDrive = a.ext > .90 && a.depth > .24 && a.height < -.63 && a.height > -1.32 &&
+        a.drop > .52 && a.drop < .82 && other.drop > .68 && turn > .045 && rise > .09 &&
+        past.some(r => r.ext < .85 && r.height > -.68)
       const forward =
         (a.drop < 0.26 || (a.drop < 0.32 && (upper || a.flare < 0.12))) &&
         a.height > -0.1 &&
@@ -234,7 +266,8 @@ export class Distant {
           t - this.fired[j] < 610 &&
           !past.some((r) => r.height < 0)
         ) &&
-        rearmed &&
+        rearmed && !closingPair &&
+        !(low && a.drop > .64 && Math.abs(a.out) < .15 && a.ext < .9 && rise < .21 && !lowDrive) &&
         !(
           a.out > 0.12 &&
           past.some((r) => r.out > 0.48) &&
@@ -254,9 +287,10 @@ export class Distant {
           !sweep
         ) &&
         !(low && rise < 0.19 && t - this.fired[1 - j] < 280) &&
+        !(a.out > .22 && other.height > .15 && a.depth < .34 && a.drop > .1 && !sweep) &&
         a.ok &&
-        (!duck || (low && rise > 0.19 && down < 0.5)) &&
-        (!lateral ||
+        (!duck || lowDrive || (low && rise > 0.19 && down < 0.5)) &&
+        (!lateral || lowDrive || snap ||
           compact ||
           (forward && a.ext > 0.8 && a.depth > 0.3 && a.drop < 0.16) ||
           a.drop < 0.1 ||
@@ -267,7 +301,7 @@ export class Distant {
         (a.out < 0.33 ||
           counter ||
           (a.ext > 0.91 && a.depth > 0.36 && a.out < 0.42)) &&
-        (compact ||
+        (snap || rising || lowDrive || compact ||
           drivingLow ||
           forward ||
           low ||
@@ -275,12 +309,12 @@ export class Distant {
           scoop ||
           counter ||
           body) &&
-        (other.drop - a.drop > 0.29 || low || body || scoop) &&
+        (other.drop - a.drop > 0.29 || low || body || scoop || lowDrive || rising) &&
         !(high.every(Boolean) && gap < 0.45 && other.drop < 0.57)
       ) {
-        a.kind = vertical
+        a.kind = vertical || rising
           ? "uppercut"
-          : low ||
+          : lowDrive || snap || (a.ext > .93 && a.depth > .32 && a.height < .82 && !sweep) || low ||
               body ||
               counter ||
               drivingLow ||
@@ -333,7 +367,7 @@ export class Distant {
         past.some((r) => a.height - r.height > 0.28)
       )
         a.reach = Math.max(a.reach, 0.45 * sat((0.75 - a.drop) / 0.35));
-      if (gap < 0.48 && high.every(Boolean) && !moving) a.reach = 0;
+      if ((tight || gap < 0.48 && high.every(Boolean)) && !moving) a.reach = 0;
     }
     // When both elbows point forward together, a single foreshortened
     // forearm can appear bent. Blend toward the shared extension only
@@ -367,10 +401,39 @@ export class Distant {
       for (const a of arms) a.reach = Math.max(a.reach, floor);
       guard = "";
     } else this.sharedAt = -Infinity;
+    let cover = null
+    // Require repeated close measurements before overriding wrist position.
+    // A single frame of overlap during an alternating punch is insufficient.
+    const paired = joined && guard === "High guard" && arms.every(a => a.drop > .12)
+    if (!paired) this.joinedAt = undefined
+    else this.joinedAt ??= t
+    const carry = t - this.coverAt < 205 && gap > -.33 && gap < .85 &&
+      arms.every(a => a.drop > .08 && a.drop < .73 && a.height > -.8)
+    if ((carry || (paired && t - this.joinedAt >= 65)) &&
+        this.fired.every(at => t - at > 175)) {
+      guard = "High guard"
+      if (joined && (tight || knuckle)) this.coverAt = t
+      // Follow the face through a duck. Bound wrist separation when the
+      // pose model reports both wrists on top of each other.
+      const nose = (y - p[0].y) / u
+      const height = Math.max(...arms.map(a => a.height))
+      const aim = knuckle ? Math.min(nose + .06, (y - knuckle[9].y) / u) : height + .09
+      cover = {
+        y: Math.max(.13, Math.min(.51, Math.max(height, aim - .08, nose - .19))),
+        x: Math.max(-.26, Math.min(.26, ((p[15].x + p[16].x) / 2 - x) / b.span)),
+        half: Math.max(.202, Math.min(.25, gap / 2))
+      }
+    }
+    if (cover && this.cover && t - this.cover.t < 160) {
+      const alpha = 1 - Math.exp(-(t - this.cover.t) / 95)
+      for (const k of ["x", "y", "half"]) cover[k] = this.cover[k] + alpha * (cover[k] - this.cover[k])
+    }
+    this.cover = cover ? {...cover, t} : null
     this.history.push({ arms, t });
     return {
       arms,
       guard,
+      cover,
       dodge: this.base || t - this.start > 2100 ? this.dodge : "",
       base: b,
     };

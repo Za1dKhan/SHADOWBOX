@@ -214,6 +214,9 @@ export class Motion {
       this.distant = new Distant();
       this.distant.base = neutral;
     }
+    // A flipped shoulder pair corrupts both local arm axes. Bridge only
+    // a short inversion, without feeding it into strike history.
+    const flipped = !reset && p[11].x < p[12].x && t - this.distant.lastGood < 155
     const far =
       opt.upper &&
       !cropped &&
@@ -221,8 +224,12 @@ export class Motion {
       b.span < 0.215 &&
       b.y + 0.55 * b.span * opt.aspect < 1 &&
       Number.isFinite(b.faceY)
-        ? this.distant.update(p, w, b, opt, t)
+        ? flipped ? this.distant.frame : this.distant.update(p, w, b, opt, t, h, handAge)
         : null;
+    if (far && !flipped) {
+      this.distant.lastGood = t
+      this.distant.frame = {...far, arms:far.arms.map(a => ({...a, kind:""}))}
+    }
     if (far) b = far.base;
     // Verify two distinct hands beside the face across independent hand frames.
     // A single stale hand packet must never override a fast reach.
@@ -894,18 +901,20 @@ export class Motion {
           0.22 + arm.reach * (len * 0.98 - 0.22),
         );
         if (arm.height > 0 && arm.drop > 0)
-          offset.y += Math.min(0.028, arm.height * 0.32, arm.drop * 0.2);
+          offset.y += Math.min(0.021, arm.height * 0.28, arm.drop * 0.15);
         if (arm.height < -0.83 && arm.reach < 0.3) offset.z = 0.1;
         if (Math.abs(arm.out) > 0.7 && arm.reach < 0.3) offset.z = 0.08;
         offset.multiplyScalar(gain);
         if (!reset && this.limbs[j] && !arm.kind) {
           const last = this.limbs[j].hand;
           const travel = last.distanceTo(offset);
+          // More damping at rest, catch up within the current sample on release.
+          const held = far.guard && far.guard === this.guard && travel < .013
           offset.lerp(
             last,
-            (1 - smooth(dt, opt.ms * 1.6)) *
+            (1 - smooth(dt, opt.ms * (held ? 2.4 : 1.4))) *
               clamp(
-                1 - Math.max(travel / 0.065, (travel * 1000) / dt / 0.92),
+                1 - Math.max(travel / (held ? .05 : .027), (travel * 1000) / dt / (held ? .78 : .42)),
                 0,
                 1,
               ),
@@ -922,13 +931,32 @@ export class Motion {
             ),
           );
       }
+      // Ease into a confirmed cover. Never carry this correction into a strike.
+      const priorCover = !reset && this.limbs[j]?.cover;
+      if (far?.cover && !flipped) {
+        const {x, y, half} = far.cover
+        const goal = chest.clone().add(new V(.42 * (x + s * half), .42 * y, .235))
+        if (!reset && this.limbs[j] && this.guard === "High guard") {
+          const previous = a.clone().add(this.limbs[j].hand)
+          goal.lerp(previous, (1 - smooth(dt, opt.ms * 2.6)) * clamp(1 - previous.distanceTo(goal) / .14, 0, 1))
+        }
+        target.lerp(goal, priorCover ? 1 : smooth(dt, 85));
+      } else if (far && priorCover && !flipped && !outside &&
+                 !far.arms[j].kind && far.arms[j].reach < .25 && far.guard) {
+        target.lerp(a.clone().add(this.limbs[j].hand), 1 - smooth(dt, 56));
+      }
+      if (far && flipped && this.limbs[j]) {
+        target.copy(a).add(this.limbs[j].hand)
+        q[i + 2] = a.clone().add(this.limbs[j].elbow)
+        estimated[j] = true
+      }
       [q[i + 2], q[i + 4]] = ik(a, q[i + 2], target, len * 0.52, len * 0.48);
       const e = q[i + 2],
         hand = q[i + 4];
       if (!reset && this.limbs[j])
         gloveSpeed[j] =
           (hand.clone().sub(a).distanceTo(this.limbs[j].hand) * 1000) / dt;
-      this.limbs[j] = { hand: hand.clone().sub(a), elbow: e.clone().sub(a) };
+      this.limbs[j] = { hand: hand.clone().sub(a), elbow: e.clone().sub(a), cover: !!far?.cover };
       angles.push(
         Math.round(
           (a.clone().sub(e).angleTo(hand.clone().sub(e)) * 180) / Math.PI,

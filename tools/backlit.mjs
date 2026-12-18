@@ -1,0 +1,28 @@
+// Fourth full take. Timing labels follow the recorded motion, including
+// movements crossing the five-second instruction boundaries.
+export const backlit = [
+  ["Neutral and guard", 0, 10, "", [], [[2, 5, "Still"], [7, 9, "High guard"]]],
+  ["Arm circles", 10, 20, "", [], [[11.4, 11.7, "L"], [16, 16.3, "R"]]],
+  ["Forward holds", 20, 30, "", [], [[21.4, 22, "Reach"], [26.4, 26.8, "Reach"]]],
+  ["Singles", 30, 40, "Ls Ls Ls Ls Rs Rs Rs Rs",
+    [31.2, 31.95, 33.12, 33.9, 35.56, 36.37, 37.57, 38.2]],
+  ["Doubles", 40, 50, "Ls Ls Ls Ls Rs Rs Rs Rs",
+    [41.64, 42.23, 43.23, 43.7, 45.52, 45.96, 47.02, 47.52]],
+  ["Hooks", 50, 56, "Lh Rh Lh Rh", [51.49, 52.74, 53.89, 54.9]],
+  ["Uppercuts", 56, 60, "Lu Ru Lu Ru", [56.57, 57.35, 58.25, 59.01]],
+  ["Body shots", 60, 66, "L R L R L R", [61.24, 61.82, 62.77, 63.41, 64.72, 65.24]],
+  ["Feint follow-through", 66, 70, "L R R", [66.7, 67.03, 68.34]],
+  ["Closing guard", 70, 80, "", [], [[72, 75, "High guard"], [76.85, 77.5, "High guard"], [78.5, 78.9, "High guard"]]],
+  ["Low and one-sided blocks", 80, 90, "", [], [[82, 85, "Low guard"], [86.5, 87.25, "Left cover"], [88.2, 89, "Right cover"]]],
+  ["Cross and release", 90, 100, "", [], [[91.1, 91.45, "Cross guard"], [92.87, 93.22, "Cross guard"], [96.5, 97.1, "Down"]]],
+  ["Edge and head turns", 100, 115, "", [], [[101.35, 101.85, "Left edge"], [106, 106.5, "Right edge"], [111, 114, "Still"]]],
+  ["Slips and ducks", 115, 125, "", [], [[116.7, 117.4, "Left dodge"], [118, 118.5, "Right dodge"], [121.25, 121.5, "Duck"], [122.5, 122.75, "Duck"]]],
+  ["Guarded movement", 125, 141, "", [], [[131.7, 134, "High guard"], [132, 132.2, "Duck"], [133.25, 133.5, "Duck"], [136.83, 137.23, "Left weave"], [138.84, 139.2, "Right weave"]]],
+  ["Fast straights", 141, 145, "Ls Rs Ls Rs", [142.35, 142.68, 143.39, 143.77]],
+  ["Reverse", 145, 150, "Rs Ls Rs Ls", [146.16, 146.54, 147.36, 147.79]],
+  ["Mixed", 150, 155, "L R L", [151.69, 152.56, 153.13]],
+  ["Counters", 155, 160, "R L R", [156.88, 158.05, 159.5]],
+  ["Block transitions", 160, 165, "L L L R", [161.35, 162.43, 163.19, 163.77]],
+  ["Freestyle", 165, 171, "R L R L R L R L R", [166.17, 166.5, 166.99, 167.3, 167.84, 168.1, 168.48, 168.97, 169.96]],
+  ["Recovery", 171, 181, "", [], [[172, 175, "High guard"], [177, 179, "Down"]]],
+];

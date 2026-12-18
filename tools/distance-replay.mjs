@@ -1,3 +1,4 @@
+import { backlit } from "./backlit.mjs";
 import { partial } from "./partial.mjs";
 import { standing } from "./standing.mjs";
 // Regression labels for the distant 180-second recording. No prompts
@@ -151,7 +152,7 @@ const fullGroups = process.argv.includes("--standing")
         ],
       ],
     ];
-const groups = early ? partial : fullGroups;
+const groups = process.argv.includes("--fourth") ? backlit : early ? partial : fullGroups;
 function check(a, label) {
   if (!a) return false;
   const { q, chest: c, dodge: d, guardLabel: g } = a;
