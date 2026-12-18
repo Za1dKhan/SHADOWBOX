@@ -900,12 +900,12 @@ export class Motion {
           arm.height * 0.42,
           0.22 + arm.reach * (len * 0.98 - 0.22),
         );
-        if (arm.height > 0 && arm.drop > 0)
+        if (!arm.moving && arm.height > 0 && arm.drop > 0)
           offset.y += Math.min(0.021, arm.height * 0.28, arm.drop * 0.15);
         if (arm.height < -0.83 && arm.reach < 0.3) offset.z = 0.1;
         if (Math.abs(arm.out) > 0.7 && arm.reach < 0.3) offset.z = 0.08;
         offset.multiplyScalar(gain);
-        if (!reset && this.limbs[j] && !arm.kind) {
+        if (!reset && this.limbs[j] && !arm.moving) {
           const last = this.limbs[j].hand;
           const travel = last.distanceTo(offset);
           // More damping at rest, catch up within the current sample on release.

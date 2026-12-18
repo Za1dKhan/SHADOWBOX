@@ -243,9 +243,27 @@ export class Distant {
       const rising = a.height > .29 && a.drop < .49 && a.flare < .32 && a.ext > .73 && rise > .29 &&
          other.drop > .6 && past.some(r => r.height < -.95 && a.height - r.height > 1.35)
 
-      const lowDrive = a.ext > .90 && a.depth > .24 && a.height < -.63 && a.height > -1.32 &&
+      // During alternating low shots both elbows may stay near the torso.
+      // Require a newly straightened arm and rotation toward that side.
+      const lowTurn = a.ext > .92 && a.height < -.88 && a.height > -1.32 &&
+        turn > .055 && a.drop < .75 && Math.abs(a.out) < .31 &&
+        (a.depth > .24 || (a.depth > .16 && a.ext > .95 && turn > .09)) &&
+        other.height > a.height + .23 && other.height < -.18 &&
+        past.some(r => r.height > a.height + .32 && r.ext < .9);
+      const lowDrive = lowTurn || a.ext > .90 && a.depth > .24 && a.height < -.63 && a.height > -1.32 &&
         a.drop > .52 && a.drop < .82 && other.drop > .68 && turn > .045 && rise > .09 &&
         past.some(r => r.ext < .85 && r.height > -.68)
+      // A quick lead probe can have little shoulder rotation. Require a
+      // simultaneous elbow lift, wrist lift and forward depth from rest.
+      const probe = a.depth > .305 && a.ext > .75 && a.drop < .49 &&
+        a.drop > .26 && a.height > -.04 && a.height < .24 && other.height > -.85 &&
+        Math.abs(a.out) < .23 && other.drop > .68 && other.height < -.38 &&
+        !upper && rise > .31 && past.some(r => r.height < -.49 && r.drop > .7);
+      // A scooping hand often stays bent and finishes inside its shoulder.
+      const inside = (!sweep || a.flare < .2) && a.drop > .32 && a.out < -.065 && a.out > -.57 && a.ext < .805 &&
+        (a.height > .185 || (a.height > .08 && a.out < -.3 && a.ext < .73)) && a.drop < .67 && other.drop > .55 &&
+        a.depth > .14 && turn > .025 && (rise > .28 || (a.depth > .25 && rise > .17) || a.flare < -.21) &&
+        past.some(r => r.height < -.84 && r.out > -.12 && r.drop > .65);
       const forward =
         (a.drop < 0.26 || (a.drop < 0.32 && (upper || a.flare < 0.12))) &&
         a.height > -0.1 &&
@@ -259,6 +277,12 @@ export class Distant {
         past.some(
           (r) => r.drop > a.drop + 0.28 && r.height < 0.19 && r.ext < 0.74,
         );
+      // A cheek cover lifts the hand vertically without driving the shoulder.
+      // Keep it classified until the arm changes direction or extends.
+      a.coverLift = (Math.abs(turn) < .055 || (past.at(-1)?.coverLift && Math.abs(turn) < .11)) && Math.abs(a.out) < .23 &&
+        a.height > (past.at(-1)?.coverLift ? .18 : .3) && a.height < .5 && a.depth < .39 && a.ext < .9 && other.height < -.55 &&
+        (past.at(-1)?.coverLift || (!upper && !sweep && a.drop > .08 &&
+          past.some(r => r.height > .25 && r.drop > a.drop + .11)));
       const active = t - this.fired[j] < 175;
       if (
         !(
@@ -267,6 +291,7 @@ export class Distant {
           !past.some((r) => r.height < 0)
         ) &&
         rearmed && !closingPair &&
+        !a.coverLift &&
         !(low && a.drop > .64 && Math.abs(a.out) < .15 && a.ext < .9 && rise < .21 && !lowDrive) &&
         !(
           a.out > 0.12 &&
@@ -286,11 +311,12 @@ export class Distant {
           a.ext < 0.78 &&
           !sweep
         ) &&
-        !(low && rise < 0.19 && t - this.fired[1 - j] < 280) &&
+        !(low && !lowTurn && rise < 0.19 && t - this.fired[1 - j] < 280) &&
         !(a.out > .22 && other.height > .15 && a.depth < .34 && a.drop > .1 && !sweep) &&
+        !(a.out > .22 && other.height > 0 && turn < -.05 && a.depth < .22) &&
         a.ok &&
         (!duck || lowDrive || (low && rise > 0.19 && down < 0.5)) &&
-        (!lateral || lowDrive || snap ||
+        (!lateral || inside || probe || lowDrive || snap ||
           compact ||
           (forward && a.ext > 0.8 && a.depth > 0.3 && a.drop < 0.16) ||
           a.drop < 0.1 ||
@@ -301,7 +327,7 @@ export class Distant {
         (a.out < 0.33 ||
           counter ||
           (a.ext > 0.91 && a.depth > 0.36 && a.out < 0.42)) &&
-        (snap || rising || lowDrive || compact ||
+        (inside || probe || snap || rising || lowDrive || compact ||
           drivingLow ||
           forward ||
           low ||
@@ -309,12 +335,16 @@ export class Distant {
           scoop ||
           counter ||
           body) &&
-        (other.drop - a.drop > 0.29 || low || body || scoop || lowDrive || rising) &&
+        (other.drop - a.drop > 0.29 || low || body || scoop || lowDrive || rising || inside || probe) &&
         !(high.every(Boolean) && gap < 0.45 && other.drop < 0.57)
       ) {
-        a.kind = vertical || rising
+        // A rapid alternating straight can start low during the return.
+        const alternating = t - this.fired[1 - j] < 340 &&
+          this.lastKind[1 - j] === "straight" && a.depth > .29 &&
+          a.drop < .32 && a.ext > .8 && !sweep && other.height > -.6;
+        a.kind = alternating ? "straight" : inside || vertical || rising
           ? "uppercut"
-          : lowDrive || snap || (a.ext > .93 && a.depth > .32 && a.height < .82 && !sweep) || low ||
+          : probe || lowDrive || snap || (a.ext > .93 && a.depth > .32 && a.height < .82 && !sweep) || low ||
               body ||
               counter ||
               drivingLow ||
@@ -334,6 +364,7 @@ export class Distant {
         this.lastKind[j] = a.kind;
       }
       const moving = a.kind || active;
+      a.moving = !!moving;
       if (moving) guard = "";
       // Continuous extension between events follows the measured elbow.
       const drive = sat((0.66 - a.drop) / 0.52) * sat((0.26 - a.out) / 0.22);
@@ -344,6 +375,15 @@ export class Distant {
       if (moving && this.lastKind[j] !== "straight") a.reach = 0.37;
       if (moving && a.height < -0.5 && a.ext > 0.84 && a.depth > 0.16)
         a.reach = Math.max(a.reach, 0.7);
+      // Follow the measured travel on a short punch instead of forcing
+      // a full-length jab for one sample. Start the reach as the elbow lifts.
+      if (a.kind === "straight" && a.ext < .94 && a.height > -.6 && !body && !lowDrive)
+        a.reach = Math.max(drive, 1 - .42 * sat((a.drop - .4) / .16));
+      if (!moving && a.ok && !joined && other.drop > .55 && a.drop < .58 &&
+          rise > .2 && a.depth > .28 && a.ext > .74 && Math.abs(a.out) < .28 &&
+          past.slice(-2).some(r => r.drop > a.drop + .15))
+        a.reach = Math.max(a.reach, sat((.7 - a.drop) / .52) * .85);
+      if (a.coverLift && !moving) a.reach = 0;
       // Both hands reaching forward is a pose, not a pair of simultaneous strikes.
       if (
         a.ext > 0.89 &&
