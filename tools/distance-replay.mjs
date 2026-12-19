@@ -1,3 +1,4 @@
+import { jabs } from "./jabs.mjs";
 import { alternating } from "./alternating.mjs";
 import { combo } from "./combo.mjs";
 import { backlit } from "./backlit.mjs";
@@ -154,7 +155,8 @@ const fullGroups = process.argv.includes("--standing")
         ],
       ],
     ];
-const groups = process.argv.includes("--alternating") ? alternating :
+const groups = process.argv.includes("--jabs") ? jabs :
+  process.argv.includes("--alternating") ? alternating :
   process.argv.includes("--combo") ? combo : process.argv.includes("--fourth") ? backlit : early ? partial : fullGroups;
 function check(a, label) {
   if (!a) return false;

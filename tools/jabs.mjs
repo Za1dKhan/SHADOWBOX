@@ -1,0 +1,25 @@
+// Short lead punches followed by longer straights. Times are estimated
+// peaks, including a pair that finishes after the instruction changes.
+export const jabs = [
+  ["Setup", 0, 30, "", []],
+  ["Left singles", 30, 35, "Ls Ls Ls Ls Ls Ls",
+    [31.14,31.46,32.32,32.62,33.43,33.8]],
+  ["Right singles", 35, 40, "Rs Rs Rs Rs Rs Rs Rs Rs",
+    [35.39,35.84,36.62,37.06,37.9,38.34,39.2,39.72]],
+  ["Left pairs", 40, 45.85, "Ls Ls Ls Ls Ls Ls Ls Ls",
+    [41.21,41.64,42.54,42.94,43.96,44.39,45.31,45.68]],
+  ["Right pairs", 45.85, 50, "Rs Rs Rs Rs Rs Rs",
+    [46.15,46.6,47.48,47.96,48.81,49.1]],
+  ["Hooks", 50, 55, "Lh Rh Lh Rh", [51.17,52.21,53.24,54.2]],
+  ["Uppercuts", 55, 60, "L R L R", [56.11,56.95,57.74,58.59]],
+  ["Body shots", 60, 65, "L R L R L R", [61.16,61.58,62.47,62.73,63.82,64.28]],
+  ["Feints", 65, 70, "L R", [68.86,69.03]],
+  ["Blocks and defensive movement", 70, 140, "", []],
+  ["Straight combinations", 140, 150, "L R L R R L R L R L R L R L",
+    [141.23,141.48,142.2,142.43,145.43,145.74,146.36,146.69,147.43,147.81,148.49,148.93,149.45,149.79]],
+  ["Mixed", 150, 155, "L R L", [151.35,152.49,153.18]],
+  ["Counters", 155, 160.5, "R L R L", [156.58,157.73,158.97,159.96]],
+  ["Block release", 160.5, 165, "L L L R", [161.5,162.25,162.85,163.53]],
+  ["Freestyle", 165, 170.7, "R L R L R L L R R L R",
+    [166.09,166.4,166.71,166.97,167.68,167.98,168.63,169.01,169.64,169.95,170.33]],
+];
