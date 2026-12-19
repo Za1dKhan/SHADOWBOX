@@ -900,8 +900,13 @@ export class Motion {
           arm.height * 0.42,
           0.22 + arm.reach * (len * 0.98 - 0.22),
         );
-        if (!arm.moving && arm.height > 0 && arm.drop > 0)
-          offset.y += Math.min(0.021, arm.height * 0.28, arm.drop * 0.15);
+        if (!arm.moving && arm.height > 0 && arm.drop > 0) {
+          // Keep the glove above the wrist in guard. Fade the lift on
+          // extension so the return does not add a vertical kick.
+          const lift = far.guard === "High guard" || far.arms.every(v => v.height > 0) ? .021 :
+            .009 + .012 * clamp((arm.height - .3) / .18, 0, 1);
+          offset.y += Math.min(lift, arm.height * .28, arm.drop * .15);
+        }
         if (arm.height < -0.83 && arm.reach < 0.3) offset.z = 0.1;
         if (Math.abs(arm.out) > 0.7 && arm.reach < 0.3) offset.z = 0.08;
         offset.multiplyScalar(gain);
