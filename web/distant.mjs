@@ -5,6 +5,7 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 export class Distant {
   history = [];
   downward = [false, false];
+  released = [true, true];
   lastKind = ["", ""];
   fired = [-Infinity, -Infinity];
   samples = [];
@@ -351,7 +352,11 @@ export class Distant {
         a.height > (past.at(-1)?.coverLift ? .18 : .29) && a.height < .5 && a.depth < .39 && a.ext < .9 && other.height < -.4 &&
         (past.at(-1)?.coverLift || (!upper && !sweep && a.drop > .08 &&
           past.some(r => r.height > .235 && r.drop > a.drop + .11)));
-      const active = t - this.fired[j] < 175;
+      // Stop carrying strike depth as soon as the elbow returns to guard.
+      // Keep scoring cooldown independent so the return cannot score again.
+      if (a.ok && a.drop > .65 && a.height < .15 && a.depth < .36 &&
+          !this.downward[j]) this.released[j] = true;
+      const active = !this.released[j] && t - this.fired[j] < 175;
       if (
         !(
           this.lastKind[j] === "uppercut" &&
@@ -449,6 +454,7 @@ export class Distant {
                   : "straight";
         this.downward[j] = a.kind === "straight" && (lowDrop || lowReach) &&
           !deepDrive && !body && !low && a.height < -1 && a.depth < .22 && a.drop > .67;
+        this.released[j] = false;
         this.fired[j] = t;
         this.lastKind[j] = a.kind;
       }
@@ -547,7 +553,7 @@ export class Distant {
     const carry = t - this.coverAt < 205 && gap > -.33 && gap < .85 &&
       arms.every(a => a.drop > .08 && a.drop < .73 && a.height > -.8)
     if ((carry || (paired && t - this.joinedAt >= 65)) &&
-        this.fired.every(at => t - at > 175)) {
+        this.fired.every((at, j) => this.released[j] || t - at > 175)) {
       guard = "High guard"
       if (joined && (tight || knuckle)) this.coverAt = t
       // Follow the face through a duck. Bound wrist separation when the

@@ -1,3 +1,5 @@
+import { CaptureSize, freshPose } from "./timing.mjs";
+let resumed = 0, size = new CaptureSize();
 import { trialController } from "./trial.mjs";
 import { framing, restore } from "./tracking.mjs";
 let neutralHold = null;
@@ -379,6 +381,7 @@ async function live(force = false) {
 }
 function startWorkers(token, force, recovering = false) {
   const id = ++generation;
+  size = new CaptureSize();
   worker = new Worker("vision.js");
   // Hand inference is optional. Never hold a body update while waiting for fingers.
   handWorker = new Worker("vision.js");
@@ -389,7 +392,7 @@ function startWorkers(token, force, recovering = false) {
       $("fingers").checked = opt.fingers = false;
       return;
     }
-    if (data.h)
+    if (data.h && data.t >= resumed && !paused)
       latestHands = {
         t: data.t,
         h: data.h.map((hand) => restore(hand, data.box)),
@@ -428,6 +431,7 @@ function startWorkers(token, force, recovering = false) {
       restartTracking();
       return;
     }
+    if (!paused) size.sample(lat);
     data.p = restore(data.p, data.box);
     if (
       !data.p ||
@@ -438,22 +442,18 @@ function startWorkers(token, force, recovering = false) {
     }
     data.handAge = latestHands ? data.t - latestHands.t : Infinity;
     data.h =
-      opt.fingers && latestHands && Math.abs(latestHands.t - data.t) < 180
+      opt.fingers && latestHands && Math.abs(latestHands.t - data.t) < 110
         ? latestHands.h
         : [];
-    if (!paused && lat < 400) receive(data);
-    // If a newer frame arrived during inference, skip waiting for the next draw.
-    if (!paused && video.readyState >= 2 && frameTime !== video.currentTime)
-      setTimeout(() => {
-        if (
-          token === session &&
-          generation === id &&
-          !busy &&
-          !paused &&
-          video.currentTime !== frameTime
-        )
-          capture();
-      }, 0);
+    const next = () => {
+      if (!paused && ready && !busy && generation === id && session === token &&
+          video.readyState >= 2 && video.currentTime !== frameTime) capture();
+    };
+    // Start the next snapshot before UI work. During trials the shared
+    // review canvas must first be paired with the completed pose.
+    if (!trial.recording) next();
+    if (!paused && freshPose(data.t, performance.now(), last, resumed)) receive(data);
+    if (trial.recording) next();
   };
   worker.postMessage({ init: true, full: opt.full });
 }
@@ -502,7 +502,7 @@ async function capture() {
     const x = Math.round(target.x * blend),
       y = Math.round(target.y * blend);
     const box = { x: x / W, y: y / H, w: w / W, h: h / H };
-    const width = Math.min(opt.full ? 960 : 640, w);
+    const width = Math.min(opt.full ? size.width : 640, w);
     // Snapshot once, before inference. The worker and trial use exactly the same pixels.
     const paired = trial.recording;
     if (paired) {
@@ -529,7 +529,7 @@ async function capture() {
       frame.close();
       return;
     }
-    if (opt.fingers && handReady && (!latestHands || t - latestHands.t >= 65)) {
+    if (opt.fingers && handReady && (!latestHands || t - latestHands.t >= 32)) {
       handReady = false;
       handWorker.postMessage({ frame, t, box });
     }
@@ -600,6 +600,12 @@ $("quick").onclick = () => {
 $("pause").onclick = () => {
   trial.finish("Paused");
   paused = !paused;
+  if (!paused) {
+    resumed = performance.now();
+    latestHands = null;
+    motion = new Motion();
+    last = resumed;
+  }
   $("pause").textContent = paused ? "P  Resume" : "P  Pause";
   start = 0;
   batch = [];

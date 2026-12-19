@@ -141,6 +141,7 @@ export class Motion {
     this.until = 0;
   }
   update({ p, w, t, h, handAge, cue }, b, opt) {
+    if (t <= this.last) return null;
     const c = opt.conf;
     // A seated user's neutral forearms can be below the bottom border.
     if (cue) this.lastOptical = t;
@@ -209,7 +210,7 @@ export class Motion {
       this.seen = [-Infinity, -Infinity];
       this.wristSeen = [-Infinity, -Infinity];
     }
-    if (reset) {
+    if (reset || dt > 180) {
       const neutral = this.distant?.base;
       this.distant = new Distant();
       this.distant.base = neutral;

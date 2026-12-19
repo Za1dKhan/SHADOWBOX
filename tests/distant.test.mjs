@@ -86,3 +86,12 @@ test("A one-handed cheek cover cannot regain reach from the probe fallback", () 
   assert.equal(arm.coverLift, true);
   assert.equal(arm.reach, 0);
 });
+
+test("Delayed results cannot rewind the next combo", () => {
+  const m = settle();
+  m.update(sample(1000), base, opt);
+  assert.equal(m.update(sample(900), base, opt), null);
+  assert.equal(m.last, 1000);
+  m.update(sample(1200), base, opt);
+  assert.equal(m.distant.history.length, 1);
+});
