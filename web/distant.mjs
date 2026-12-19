@@ -264,7 +264,7 @@ export class Distant {
         past.some(r => r.ext < .85 && r.height > -.68)
       // A quick lead probe can have little shoulder rotation. Require a
       // simultaneous elbow lift, wrist lift and forward depth from rest.
-      const probe = a.depth > .305 && a.ext > .75 && a.drop < .49 &&
+      const probe = a.depth > .305 && a.ext > .75 && a.drop < .47 &&
         a.drop > .26 && a.height > -.04 && a.height < .24 && other.height > -.85 &&
         Math.abs(a.out) < .23 && other.drop > .68 && other.height < -.38 &&
         !upper && rise > .31 && past.some(r => r.height < -.49 && r.drop > .7);
@@ -295,7 +295,7 @@ export class Distant {
       // Demand an actual return before a second same-hand strike.
       const rearmed =
         t - this.fired[j] > 460 ||
-        past.some((r) => r.drop > 0.28) ||
+        past.slice(past.findLastIndex(r => r.drop < 0) + 1).some(r => r.drop > .28) ||
         past.some(
           (r) => r.drop > a.drop + 0.28 && r.height < 0.19 && r.ext < 0.74,
         );
@@ -314,6 +314,8 @@ export class Distant {
         ) &&
         rearmed && !closingPair &&
         !a.coverLift &&
+        // A shallow downward drift during hook recovery is not a body shot.
+        !(this.lastKind[1 - j] === "hook" && sweep && a.height < -.5 && rise < .14 && other.height < -.35 && !lowTurn) &&
         // Lowering both arms together is a release, even with straight elbows.
         !(a.height < -.86 && other.height < -.85 && Math.abs(turn) < .04 &&
           Math.abs(a.height - other.height) < .14 && a.drop > .55) &&
@@ -370,7 +372,11 @@ export class Distant {
           a.drop < .32 && a.ext > .8 && !sweep && other.height > -.6;
         const repeat = t - this.fired[j] < 470 && this.lastKind[j] === "straight" &&
           !sweep && a.height < .32;
-        a.kind = wideHook || (sweep && a.drop < -.35 && a.flare > .37)
+        // A wide inward sweep can also have a rising wrist. Favor the
+        // horizontal arc when the elbow stays out through the turn.
+        const arcing = sweep && a.flare > .43 && a.height > .2 &&
+          past.some(r => r.out > .55);
+        a.kind = wideHook || arcing || (sweep && a.drop < -.35 && a.flare > .37)
           ? "hook"
           : alternating || quick || repeat
           ? "straight"
@@ -415,7 +421,6 @@ export class Distant {
           rise > .2 && a.depth > .28 && a.ext > .74 && Math.abs(a.out) < .28 &&
           past.slice(-2).some(r => r.drop > a.drop + .15))
         a.reach = Math.max(a.reach, sat((.7 - a.drop) / .52) * .85);
-      if (a.coverLift && !moving) a.reach = 0;
       // Both hands reaching forward is a pose, not a pair of simultaneous strikes.
       if (
         a.ext > 0.89 &&
@@ -439,7 +444,7 @@ export class Distant {
         past.some((r) => a.height - r.height > 0.28)
       )
         a.reach = Math.max(a.reach, 0.45 * sat((0.75 - a.drop) / 0.35));
-      if ((tight || gap < 0.48 && high.every(Boolean)) && !moving) a.reach = 0;
+      if ((a.coverLift || tight || gap < 0.48 && high.every(Boolean)) && !moving) a.reach = 0;
     }
     // When both elbows point forward together, a single foreshortened
     // forearm can appear bent. Blend toward the shared extension only

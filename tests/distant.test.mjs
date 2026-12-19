@@ -65,3 +65,24 @@ test("Brief reversed shoulders do not create a strike or overwrite the good fram
   m.update(sample(1100), base, opt);
   assert.equal(m.distant.lastGood, 1100);
 });
+
+test("A one-handed cheek cover cannot regain reach from the probe fallback", () => {
+  const m = settle();
+  const span = base.span * opt.aspect;
+  for (const [t, drop, height] of [[1000, .8, -.45], [1050, .62, .27], [1100, .38, .36]]) {
+    const r = sample(t);
+    for (const j of [0, 1]) {
+      const shoulder = r.p[11 + j];
+      r.p[13 + j].y = shoulder.y + span * (j ? .8 : drop);
+      r.p[15 + j].y = shoulder.y - span * (j ? -.6 : height);
+      r.p[15 + j].x = shoulder.x;
+    }
+    r.w[11].z = r.w[12].z;
+    r.w[15].z = r.w[11].z - .3;
+    r.w[13].x = r.w[11].x + .28;
+    m.update(r, base, opt);
+  }
+  const arm = m.distant.history.at(-1).arms[0];
+  assert.equal(arm.coverLift, true);
+  assert.equal(arm.reach, 0);
+});
