@@ -1,3 +1,5 @@
+import { shortGuard } from "./short-guard.mjs";
+const shortTake = process.argv.includes("--short-guard");
 import { jabs } from "./jabs.mjs";
 import { alternating } from "./alternating.mjs";
 import { combo } from "./combo.mjs";
@@ -16,7 +18,7 @@ if (early) {
   const end = rows.findIndex((r) => r.t >= 135000);
   if (end >= 0) rows.length = end;
 }
-if (rows.at(-1).t < (early ? 134000 : 179000) || profile.span >= 0.215)
+if (rows.at(-1).t < (shortTake ? 131000 : early ? 134000 : 179000) || profile.span >= 0.215)
   throw Error("Expected the distant trial");
 const fullGroups = process.argv.includes("--standing")
   ? standing
@@ -155,7 +157,8 @@ const fullGroups = process.argv.includes("--standing")
         ],
       ],
     ];
-const groups = process.argv.includes("--jabs") ? jabs :
+const groups = shortTake ? shortGuard :
+  process.argv.includes("--jabs") ? jabs :
   process.argv.includes("--alternating") ? alternating :
   process.argv.includes("--combo") ? combo : process.argv.includes("--fourth") ? backlit : early ? partial : fullGroups;
 function check(a, label) {

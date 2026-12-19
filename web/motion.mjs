@@ -898,7 +898,7 @@ export class Motion {
         const arm = far.arms[j];
         const offset = new V(
           s * arm.out * 0.42,
-          arm.height * 0.42,
+          arm.height * 0.42 + (arm.fistLift ?? 0),
           0.22 + arm.reach * (len * 0.98 - 0.22),
         );
         if (!arm.moving && arm.height > 0 && arm.drop > 0) {

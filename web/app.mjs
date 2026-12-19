@@ -1,5 +1,5 @@
-import { CaptureSize, freshPose } from "./timing.mjs";
-let resumed = 0, size = new CaptureSize();
+import { captureWidth, freshPose } from "./timing.mjs";
+let resumed = 0;
 import { trialController } from "./trial.mjs";
 import { framing, restore } from "./tracking.mjs";
 let neutralHold = null;
@@ -381,7 +381,6 @@ async function live(force = false) {
 }
 function startWorkers(token, force, recovering = false) {
   const id = ++generation;
-  size = new CaptureSize();
   worker = new Worker("vision.js");
   // Hand inference is optional. Never hold a body update while waiting for fingers.
   handWorker = new Worker("vision.js");
@@ -431,7 +430,6 @@ function startWorkers(token, force, recovering = false) {
       restartTracking();
       return;
     }
-    if (!paused) size.sample(lat);
     data.p = restore(data.p, data.box);
     if (
       !data.p ||
@@ -442,7 +440,7 @@ function startWorkers(token, force, recovering = false) {
     }
     data.handAge = latestHands ? data.t - latestHands.t : Infinity;
     data.h =
-      opt.fingers && latestHands && Math.abs(latestHands.t - data.t) < 110
+      opt.fingers && latestHands && Math.abs(latestHands.t - data.t) < 145
         ? latestHands.h
         : [];
     const next = () => {
@@ -502,7 +500,7 @@ async function capture() {
     const x = Math.round(target.x * blend),
       y = Math.round(target.y * blend);
     const box = { x: x / W, y: y / H, w: w / W, h: h / H };
-    const width = Math.min(opt.full ? size.width : 640, w);
+    const width = captureWidth(opt.full, w);
     // Snapshot once, before inference. The worker and trial use exactly the same pixels.
     const paired = trial.recording;
     if (paired) {
@@ -529,7 +527,7 @@ async function capture() {
       frame.close();
       return;
     }
-    if (opt.fingers && handReady && (!latestHands || t - latestHands.t >= 32)) {
+    if (opt.fingers && handReady && (!latestHands || t - latestHands.t >= 50)) {
       handReady = false;
       handWorker.postMessage({ frame, t, box });
     }
