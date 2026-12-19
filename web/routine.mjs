@@ -64,9 +64,11 @@ export function reviewStages(rows, elapsed, plan = routine) {
       const detected = strikes.map((s) => s.move[0]).join("");
       const flags = [];
       const lost = frames.filter((r) => r.status === "Lost").length;
+      const reacquiring = frames.filter((r) => r.status === "Reacquiring").length;
       const complete = elapsed >= startMs + stageMs;
       if (complete && !frames.length) flags.push("no frames");
       if (lost) flags.push("tracking lost");
+      if (reacquiring) flags.push("player reacquisition");
       if (
         complete &&
         frames.length &&
@@ -86,6 +88,7 @@ export function reviewStages(rows, elapsed, plan = routine) {
         strikes,
         frames: frames.length,
         lost,
+        reacquiring,
         guardFrames: frames.filter((r) => r.guard).length,
         dodgeFrames: frames.filter((r) => r.dodge).length,
         estimatedFrames: [0, 1].map(

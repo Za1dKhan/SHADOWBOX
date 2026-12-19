@@ -6,6 +6,7 @@ import {
   response,
   depthFit,
   framing,
+  reacquireFraming,
   restore,
   refineHands,
 } from "../web/tracking.mjs";
@@ -226,4 +227,25 @@ test("Independent hands can recover a lost wrist without stealing the other glov
     d.p[15] = { ...d.p[15], visibility: 0.1 };
     assert.deepEqual(run(d).recovered, [false, false]);
   }
+});
+
+test("player reacquisition crop remains inside the source image", () => {
+  for (const center of [.13, .5, .88]) {
+    const b = { ...base, span: .176, y: .58 };
+    const box = reacquireFraming(b, center, 1920, 1080);
+    assert.ok(box.w < 1920 && box.h < 1080);
+    assert.ok(box.x >= 0 && box.x + box.w <= 1920);
+    assert.ok(box.y >= 0 && box.y + box.h <= 1080);
+    assert.ok(box.x <= center * 1920 && center * 1920 <= box.x + box.w);
+  }
+});
+
+test("trial summary excludes held wrong-player frames from measured gaps", () => {
+  const s = summarize([
+    { gap: [4, 4], status: "Reacquiring", ms: 35, t: 100 },
+    { gap: [.2, .3], status: "Tracked", ms: 30, t: 150 },
+  ]);
+  assert.equal(s.reacquiring, 1);
+  assert.equal(s.paired, 1);
+  assert.equal(s.worstTimeMs, 150);
 });

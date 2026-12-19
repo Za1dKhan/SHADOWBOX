@@ -362,6 +362,68 @@ export class Distant {
       const secondJab = this.confirmedOnReturn[j] && t - this.fired[j] < 420 &&
         a.drop < .35 && a.height > -.18 && a.depth > .23 && a.ext > .69 &&
         Math.abs(a.out) < .4 && rise > .34 && other.drop > .64;
+      // A lens-directed fist can be just below shoulder level, even at
+      // full extension. Use a fresh elbow excursion and real straightening
+      // to distinguish a punch from a held guard or a returning glove.
+      const horizontalDrive = a.drop < .35 && a.height > -.24 &&
+        a.height < .28 && a.depth > .32 && a.ext > .84 &&
+        a.out > -.38 && a.out < .22 && other.drop > .56 &&
+        rise > .40 && !sweep && !joined &&
+        past.slice(-4).some(r => r.drop > .71 && a.ext - r.ext > .115);
+      // Crosses in a combo sometimes have very little estimated depth:
+      // the elbow rises rapidly, the punching shoulder rotates forward,
+      // and the other arm has already recovered. Require all three.
+      const compactCross = t - this.fired[1 - j] < 650 &&
+        this.lastKind[1 - j] === "straight" &&
+        !joined && a.drop > .30 && a.drop < .52 &&
+        a.height > -.29 && a.height < .16 && a.depth > .21 &&
+        a.ext > .68 && a.out > -.25 && a.out < .12 &&
+        other.drop > .80 && turn > .075 && rise > .40 &&
+        past.slice(-4).some(r => r.drop > .74 && r.ext < .70);
+      // Strong image-plane acceleration can survive even when the
+      // monocular depth model collapses a straight fist toward the lens.
+      // Use it only during an actual exchange, beneath cheek height,
+      // and when the other elbow is still tucked.
+      const armSnap = t - this.fired[1 - j] < 760 &&
+        this.lastKind[1 - j] === "straight" && !joined && !sweep &&
+        a.drop > .17 && a.drop < .40 && a.depth > .18 && a.ext > .59 &&
+        a.height > -.16 && a.height < .17 && a.out > -.42 && a.out < .12 &&
+        other.drop > .68 && other.height < .07 && rise > .45 &&
+        past.slice(-4).some(r => r.drop > .79 && a.height - r.height > .10) &&
+        past.slice(-2).some(r => r.drop - a.drop > .26);
+      // A tight uppercut remains bent at the top. During a hook/uppercut
+      // exchange the wrist may travel from the waist to the face in
+      // two frames with little elbow extension.
+      const rapidScoop = t - this.fired[1 - j] < 560 &&
+        ["hook", "uppercut"].includes(this.lastKind[1 - j]) &&
+        !joined && a.height > .23 && a.height < .60 &&
+        a.drop > .43 && a.drop < .70 && a.ext < .78 &&
+        a.out > -.37 && a.out < .18 && a.flare < .25 &&
+        a.depth > .17 && other.drop > .58 && other.height < .25 &&
+        past.slice(-4).some(r => r.height < -1.03 &&
+          a.height - r.height > 1.23 && r.depth < .21);
+      // Slipping or ducking and striking may happen in the same sample.
+      // The lowered torso must not disable credible one-arm punches.
+      const counterStraight = duck && !joined && !sweep &&
+        a.drop < .42 && a.height > -.17 && a.height < .40 &&
+        a.ext > .72 && a.depth > .27 && Math.abs(a.out) < .40 &&
+        other.drop > .54 && (
+          (rise > .36 && past.slice(-4).some(r => r.drop > .68 && r.drop - a.drop > .35)) ||
+          (t - this.fired[1 - j] < 340 && a.ext > .75 && a.depth > .33 &&
+            other.drop > .70 && rise > .23 &&
+            past.slice(-3).some(r => r.drop > .60 && r.drop - a.drop > .22))
+        );
+      const counterHook = duck && !joined && a.drop < .04 &&
+        a.height > .46 && a.flare > .30 && a.ext > .55 &&
+        a.out < .33 && a.out > -.40 && rise > .40 && other.drop > .52 &&
+        past.some(r => r.out > .43 && r.out - a.out > .22 && r.height < .65);
+      const lensDrive = (!joined || (other.drop - a.drop > .36 &&
+          a.height - other.height > .20 && other.height < .07)) &&
+        !sweep && a.drop < .295 &&
+        a.height > .08 && a.height < .36 && a.ext > .75 &&
+        a.depth > .30 && a.out > -.22 && a.out < .14 &&
+        other.drop > .61 && rise > .43 &&
+        past.slice(-4).some(r => r.drop > .70 && r.ext < .78);
       const forward =
         (a.drop < 0.26 || (a.drop < 0.32 && (upper || a.flare < 0.12))) &&
         a.height > -0.1 &&
@@ -385,6 +447,17 @@ export class Distant {
       // Keep scoring cooldown independent so the return cannot score again.
       if (a.ok && a.drop > .65 && a.height < .15 && a.depth < .36 &&
           !this.downward[j]) this.released[j] = true;
+      // A settled cheek cover must not become a strike merely because
+      // older outward motion is still in the history.
+      const heldCheek = a.height > .19 && a.height < .53 && a.drop > .12 &&
+        other.height < -.25 && a.ext < .87 && a.depth < .35 && Math.abs(a.out) < .16 && past.length >= 2 &&
+        past.slice(-2).every(r => Math.abs(a.drop - r.drop) < .085 &&
+          Math.abs(a.height - r.height) < .085 && a.depth - r.depth < .055);
+      const settledLift = a.height > .25 && a.height < .5 &&
+        a.drop > .18 && a.drop < .42 && a.ext < .85 && a.depth < .325 &&
+        Math.abs(a.out) < .14 && other.height < -.33 &&
+        past.slice(-4).some(r => r.depth - a.depth > .055 && r.height < .12) &&
+        past.slice(-2).some(r => r.height > .20 && a.drop > r.drop - .15);
       const active = !this.released[j] && t - this.fired[j] < 175;
       if (
         !(
@@ -393,7 +466,7 @@ export class Distant {
           !past.some((r) => r.height < 0)
         ) &&
         rearmed && (!closingPair || highStart) &&
-        !a.coverLift &&
+        !a.coverLift && !heldCheek && !settledLift &&
         !(a.height < -.7 && a.depth < .22 && a.flare < .08 &&
           turn < 0 && a.ext < .91 && !lowDrive) &&
         // A still-extended arm has not reset, even when depth jitters.
@@ -427,8 +500,8 @@ export class Distant {
         !(a.out > .22 && other.height > .15 && a.depth < .34 && a.drop > .1 && !sweep) &&
         !(a.out > .22 && other.height > 0 && turn < -.05 && a.depth < .22) &&
         a.ok &&
-        (!duck || counter || lowDrive || (low && rise > 0.19 && down < 0.5)) &&
-        (!lateral || highStart || burst || lead || pivot || quick || bentRise || inside || probe || lowDrive || snap ||
+        (!duck || counterStraight || counterHook || counter || lowDrive || (low && rise > 0.19 && down < 0.5)) &&
+        (!lateral || counterStraight || counterHook || highStart || burst || lead || pivot || quick || bentRise || inside || probe || lowDrive || snap ||
           compact ||
           (forward && a.ext > 0.8 && a.depth > 0.3 && a.drop < 0.16) ||
           a.drop < 0.1 ||
@@ -441,7 +514,7 @@ export class Distant {
         (a.out < 0.33 ||
           counter ||
           (a.ext > 0.91 && a.depth > 0.36 && a.out < 0.42)) &&
-        (secondJab || highStart || lens || burst || exchange || lead || pivot || wideHook || quick || bentRise || inside || probe || snap || rising || lowDrive || compact ||
+        (lensDrive || counterStraight || counterHook || rapidScoop || armSnap || compactCross || horizontalDrive || secondJab || highStart || lens || burst || exchange || lead || pivot || wideHook || quick || bentRise || inside || probe || snap || rising || lowDrive || compact ||
           drivingLow ||
           forward ||
           low ||
@@ -449,7 +522,7 @@ export class Distant {
           scoop ||
           counter ||
           body) &&
-        (other.drop - a.drop > 0.29 || low || body || scoop || lowDrive || rising || inside || probe || quick || bentRise || lead || pivot || lens || burst || highStart) &&
+        (other.drop - a.drop > 0.29 || counterStraight || counterHook || rapidScoop || low || body || scoop || lowDrive || rising || inside || probe || quick || bentRise || lead || pivot || lens || burst || highStart) &&
         !(high.every(Boolean) && gap < 0.45 && other.drop < 0.57)
       ) {
         // A rapid alternating straight can start low during the return.
@@ -462,11 +535,18 @@ export class Distant {
         // horizontal arc when the elbow stays out through the turn.
         const arcing = sweep && a.flare > .43 && a.height > .2 &&
           past.some(r => r.out > .55);
-        a.kind = exchange || wideHook || arcing || (sweep && a.drop < -.35 && a.flare > .37)
+        const turningHook = (a.flare > .43 && a.ext < .84 && a.height > .24 &&
+          a.out < .16 && rise > .40 &&
+          past.some(r => r.out > .22 && r.out - a.out > .19 && r.drop > .55 &&
+            r.height < .05 && r.depth > a.depth + .015)) ||
+          (a.drop < -.35 && a.height > .9 && a.flare > .37 &&
+            a.ext > .82 && a.out < .30 &&
+            past.some(r => r.out > .4 && r.out - a.out > .20 && r.height < .75));
+        a.kind = counterHook || turningHook || exchange || wideHook || arcing || (sweep && a.drop < -.35 && a.flare > .37)
           ? "hook"
-          : secondJab || highStart || lens || burst || lead || alternating || quick || repeat
+          : lensDrive || counterStraight || armSnap || compactCross || horizontalDrive || secondJab || highStart || lens || burst || lead || alternating || quick || repeat
           ? "straight"
-          : pivot || bentRise || inside || vertical || rising
+          : rapidScoop || pivot || bentRise || inside || vertical || rising
           ? "uppercut"
           : probe || lowDrive || snap || (a.ext > .93 && a.depth > .32 && a.height < .82 && !sweep) || low ||
               body ||
@@ -520,7 +600,16 @@ export class Distant {
       // elbow back to guard, with no extra hold on a measured return.
       if (!moving && a.probing && !a.coverLift)
         a.reach = Math.max(a.reach, .7 * sat((.79 - a.drop) / .38));
-      if (a.kind === "straight" && (lead || lens || highStart)) a.reach = Math.max(.74, a.reach);
+      if (!moving && !joined && !a.coverLift && a.ok &&
+          a.drop < .56 && a.height > -.24 && a.height < .38 &&
+          Math.abs(a.out) < .4 && a.depth > .22 && other.drop > .6 &&
+          rise > .19 && past.slice(-3).some(r => r.drop > a.drop + .16)) {
+        // Respond on the outward sample, even if the classifier is
+        // awaiting the return. Scale this as a partial extension.
+        a.reach = Math.max(a.reach,
+          .70 * sat((.75 - a.drop) / .58) * sat((a.ext - .56) / .24));
+      }
+      if (a.kind === "straight" && (lead || lens || highStart || compactCross || armSnap)) a.reach = Math.max(.74, a.reach);
       if (active && !a.kind && this.lastKind[j] === "straight" && a.depth > .25)
         a.reach = Math.max(a.reach, .74 * sat((.82 - a.drop) / .32));
       // A downward strike consumes much of the arm length vertically.

@@ -52,7 +52,7 @@ export function compare(p, q, aspect, confidence) {
   });
 }
 export function summarize(rows) {
-  const valid = rows.filter((r) => r.gap.every(Number.isFinite));
+  const valid = rows.filter((r) => r.status !== "Reacquiring" && r.gap.every(Number.isFinite));
   const worst = valid.reduce(
     (a, r) => (!a || Math.max(...r.gap) > Math.max(...a.gap) ? r : a),
     null,
@@ -63,6 +63,7 @@ export function summarize(rows) {
     paired: valid.length,
     lost: rows.filter((r) => r.status === "Lost").length,
     bridged: rows.filter((r) => r.status === "Estimated").length,
+    reacquiring: rows.filter((r) => r.status === "Reacquiring").length,
     reassignments: rows.filter((r) => r.status === "Reassigned").length,
     medianWorkerMs: latency[Math.floor(latency.length / 2)] ?? null,
     worstTimeMs: worst?.t ?? null,
@@ -288,6 +289,8 @@ export function trialController() {
             " lost · " +
             summary.bridged +
             " estimated · " +
+            summary.reacquiring +
+            " reacquiring · " +
             summary.medianWorkerMs +
             " ms median worker." +
             (worst === null
@@ -357,7 +360,7 @@ export function trialController() {
     const { stage, seconds } = stageAt(t, stageMs, steps.length);
     const status = pose?.tracking ?? "Lost";
     const gap =
-      status === "Estimated"
+      ["Estimated", "Reacquiring"].includes(status)
         ? [null, null]
         : compare(packet.p, pose?.q, opt.aspect, opt.conf);
     rows.push({

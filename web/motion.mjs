@@ -151,6 +151,47 @@ export class Motion {
       b.y + 0.32 * b.span * opt.aspect > 1 &&
       b.head > 0.52;
     const missing = ![11, 12].every((i) => valid(p, i, c));
+    // Reject another person's pose and anatomically collapsed detections.
+    // A confident MediaPipe packet can still contain the wrong person.
+    // Only enable this lock in the distant upper-body mode.
+    const lock = opt.upper && !cropped && b.y > .33 && b.span < .215 &&
+      b.y + .55 * b.span * opt.aspect < 1;
+    if (lock && this.safePose) {
+      const center = p && !missing ? (p[11].x + p[12].x) / 2 : NaN;
+      const shoulderY = p && !missing ? (p[11].y + p[12].y) / 2 : NaN;
+      const span = p && !missing ? (p[11].x - p[12].x) / b.span : NaN;
+      const face = !missing && [0, 7, 8].every(i => valid(p, i, c));
+      const headGap = face ? (shoulderY - (p[7].y + p[8].y) / 2) /
+        (b.span * opt.aspect) : Infinity;
+      const lane = this.distant?.base?.x ?? b.x;
+      const wrong = !missing && (
+        Math.abs(center - lane) > 1.65 * b.span ||
+        (Math.abs(center - this.safeCenter) > .90 * b.span &&
+          Math.abs(center - lane) > .9 * b.span && t - this.last < 180) ||
+        (headGap < .27 && span < .82 && span > 0) ||
+        // Touching gloves sometimes makes the detector place the face
+        // on the forearms. A sudden neck collapse from a stable high
+        // guard is not a duck.
+        (this.safePose.guardLabel === "High guard" &&
+          headGap < .41 && this.safeHeadGap - headGap > .105 &&
+          span < .85 && shoulderY - this.safeShoulderY > .15 * b.span * opt.aspect) ||
+        (this.reacquiring && (span < .52 || headGap < Math.min(.40, .8 * this.safeHeadGap)))
+      );
+      if (wrong || (missing && this.reacquiring)) {
+        this.reacquiring = true;
+        // Do not feed an unrelated skeleton into motion/strike histories.
+        // The last valid pose remains visible but marked as unmeasured.
+        return { ...this.safePose, action: "Reacquiring player",
+          tracking: "Reacquiring", strike: "", closeSide: -1,
+          estimated: [true, true], gloveSpeed: [0, 0] };
+      }
+      if (!missing && this.reacquiring) {
+        // A new valid observation starts a fresh motion history, avoiding
+        // a phantom punch from the gap between players.
+        this.last = -Infinity;
+        this.reacquiring = false;
+      }
+    }
     if (missing) {
       if (!cropped || !this.source) return null;
       // A shoulder just below the bottom border can invalidate an otherwise
@@ -946,10 +987,10 @@ export class Motion {
           const previous = a.clone().add(this.limbs[j].hand)
           goal.lerp(previous, (1 - smooth(dt, opt.ms * 2.6)) * clamp(1 - previous.distanceTo(goal) / .14, 0, 1))
         }
-        target.lerp(goal, priorCover ? 1 : smooth(dt, 85));
+        target.lerp(goal, priorCover ? 1 : smooth(dt, 48));
       } else if (far && priorCover && !flipped && !outside &&
                  !far.arms[j].kind && far.arms[j].reach < .25 && far.guard) {
-        target.lerp(a.clone().add(this.limbs[j].hand), 1 - smooth(dt, 56));
+        target.lerp(a.clone().add(this.limbs[j].hand), 1 - smooth(dt, 36));
       }
       if (far && flipped && this.limbs[j]) {
         target.copy(a).add(this.limbs[j].hand)
@@ -1247,7 +1288,7 @@ export class Motion {
       (guardLabel && this.punches.every((a) => !a || t - a.t > 185))
     )
       this.until = 0;
-    return {
+    const result = {
       q,
       chest,
       pelvis,
@@ -1273,5 +1314,13 @@ export class Motion {
       recovered: recovered.map(Boolean),
       action: t < this.until ? this.action : defense,
     };
+    if (lock && !missing && !flipped) {
+      this.safePose = result;
+      this.safeCenter = (p[11].x + p[12].x) / 2;
+      this.safeShoulderY = (p[11].y + p[12].y) / 2;
+      this.safeHeadGap = (this.safeShoulderY - (p[7].y + p[8].y) / 2) /
+        (b.span * opt.aspect);
+    }
+    return result;
   }
 }

@@ -138,6 +138,19 @@ export function framing(b, width, height) {
     h,
   };
 }
+// When the detector has switched players, temporarily zoom around the
+// last accepted torso instead of eagerly following the wrong skeleton.
+// This still contains a wide arm span. The normal framing resumes after
+// reacquisition, so edge punches are not permanently cropped.
+export function reacquireFraming(b, center, width, height) {
+  const fraction = limit(b.span * 3.7, .54, .82);
+  const w = Math.round(width * fraction), h = Math.round(height * fraction);
+  return {
+    x: limit(Math.round(center * width - w / 2), 0, width - w),
+    y: limit(Math.round(b.y * height - h * .51), 0, height - h),
+    w, h,
+  };
+}
 export function restore(points, box) {
   if (!box || !points) return points;
   return points.map((v) => ({

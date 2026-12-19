@@ -95,3 +95,33 @@ test("Delayed results cannot rewind the next combo", () => {
   m.update(sample(1200), base, opt);
   assert.equal(m.distant.history.length, 1);
 });
+
+test("distant tracking refuses a bystander and resumes without a phantom punch", () => {
+  const m = settle();
+  const good = m.update(sample(1000), base, opt);
+  for (const t of [1050, 1100, 1500, 2500, 3500]) {
+    const b = sample(t);
+    for (const v of b.p) v.x -= 2 * base.span;
+    const rejected = m.update(b, base, opt);
+    assert.equal(rejected.tracking, "Reacquiring");
+    assert.equal(rejected.strike, "");
+    assert.deepEqual(rejected.q.map(v => v.toArray()), good.q.map(v => v.toArray()));
+    assert.equal(m.last, 1000);
+  }
+  const hidden = m.update({ t: 3600 }, base, opt);
+  assert.equal(hidden.tracking, "Reacquiring");
+  assert.equal(hidden.strike, "");
+  const recovered = m.update(sample(3650), base, opt);
+  assert.notEqual(recovered.tracking, "Reacquiring");
+  assert.equal(recovered.strike, "");
+  assert.equal(m.last, 3650);
+});
+
+test("a fast valid lateral movement remains tracked", () => {
+  const m = settle();
+  const p = sample(1000);
+  for (const v of p.p) v.x += .72 * base.span;
+  const pose = m.update(p, base, opt);
+  assert.notEqual(pose.tracking, "Reacquiring");
+  assert.equal(m.safeCenter, (p.p[11].x + p.p[12].x) / 2);
+});

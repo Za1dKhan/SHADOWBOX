@@ -1,3 +1,4 @@
+import { ninth } from "./ninth.mjs";
 import { shortGuard } from "./short-guard.mjs";
 const shortTake = process.argv.includes("--short-guard");
 import { jabs } from "./jabs.mjs";
@@ -157,7 +158,7 @@ const fullGroups = process.argv.includes("--standing")
         ],
       ],
     ];
-const groups = shortTake ? shortGuard :
+const groups = process.argv.includes("--ninth") ? ninth : shortTake ? shortGuard :
   process.argv.includes("--jabs") ? jabs :
   process.argv.includes("--alternating") ? alternating :
   process.argv.includes("--combo") ? combo : process.argv.includes("--fourth") ? backlit : early ? partial : fullGroups;
@@ -171,6 +172,8 @@ function check(a, label) {
   if (label === "Left edge") return l.x > c.x + 0.5;
   if (label === "Right edge") return r.x < c.x - 0.5;
   if (label === "Still") return !d;
+  if (label === "Hold player") return !d && g === "High guard" &&
+    Math.min(l.y, r.y) > c.y + .05;
   if (label === "L" || label === "R")
     return (label === "L" ? l : r).y > c.y + 0.22;
   if (label === "Duck") return d === label && c.y < 1.4;
@@ -222,7 +225,7 @@ for (let k = 0; k < 100; k++) {
       const frames = results.filter(({ s }) => s >= lo && s <= hi);
       return (
         !frames.length ||
-        frames.filter(({ a }) => check(a, label)).length < frames.length * 0.5
+        frames.filter(({ a }) => check(a, label)).length < frames.length * (label === "Hold player" ? .95 : .5)
       );
     });
     const sideOnly =
@@ -265,7 +268,8 @@ for (const row of rows) {
   const pose = model.update(row, profile, settings);
   for (const j of [0, 1]) {
     const i = j + 11;
-    if (!row.q || !pose || row.p[i + 4].visibility < settings.conf) {
+    if (!row.q || !pose || pose.tracking === "Reacquiring" ||
+        row.status === "Reacquiring" || !row.p || row.p[i + 4].visibility < settings.conf) {
       previous[j] = null;
       continue;
     }

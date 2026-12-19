@@ -1,7 +1,7 @@
 import { captureWidth, freshPose } from "./timing.mjs";
 let resumed = 0;
 import { trialController } from "./trial.mjs";
-import { framing, restore } from "./tracking.mjs";
+import { framing, reacquireFraming, restore } from "./tracking.mjs";
 let neutralHold = null;
 let wideUntil = 0,
   zoom = 1;
@@ -135,7 +135,9 @@ function show(packet = null, result = null) {
     : 0;
   $("quick").hidden = step < 0;
   const status =
-    result?.tracking === "Estimated" && !paused
+    result?.tracking === "Reacquiring" && !paused
+      ? "REACQUIRING"
+      : result?.tracking === "Estimated" && !paused
       ? "ESTIMATED"
       : paused
         ? "PAUSED"
@@ -295,6 +297,7 @@ function receive(packet) {
     if (base && step < 0 && mode === "live") {
       const bridge = motion.update(packet, base, opt);
       if (bridge) {
+        if (bridge.tracking === "Reacquiring") message = "Hold position · reacquiring your pose";
         pose = bridge;
         show(packet, pose);
         return;
@@ -338,6 +341,7 @@ function receive(packet) {
           : "Calibrated · Move freely";
   const b = mode === "demo" ? ref : base || samples[0] || f;
   pose = motion.update(packet, { ...b, lean: b.lean || 0.8 }, opt);
+  if (pose?.tracking === "Reacquiring") message = "Hold position · reacquiring your pose";
   show(packet, pose);
 }
 async function live(force = false) {
@@ -487,12 +491,11 @@ async function capture() {
     const W = video.videoWidth,
       H = video.videoHeight;
     // MediaPipe carries an ROI between frames. Limit the change per result.
-    const target = framing(
-      opt.upper && step < 0 && t >= wideUntil ? base : null,
-      W,
-      H,
-    );
-    zoom = Math.min(1, Math.max(target.w / W, zoom * 0.965));
+    const focus = opt.upper && step < 0 && base && motion.reacquiring;
+    const target = focus
+      ? reacquireFraming(base, motion.safeCenter, W, H)
+      : framing(opt.upper && step < 0 && t >= wideUntil ? base : null, W, H);
+    zoom = focus ? target.w / W : Math.min(1, Math.max(target.w / W, zoom * 0.965));
     if (target.w === W) zoom = 1;
     const w = Math.round(zoom * W),
       h = Math.round(zoom * H);
